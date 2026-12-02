@@ -49,6 +49,14 @@ A bridge will extract abstract instances (tasks, transition times, consumption) 
 
 **Reproducibility:** all randomness comes from a master seed split into independent streams (clouds, priorities, noise, policy), with no global random state. Two algorithms run on the same seed see the same realization of the environment.
 
+### Web viewer
+
+Replay of a `walker_4sat` episode (4 satellites, greedy policy): ground tracks, targets, ground stations, imaging activity, episode summary, event log and timeline.
+
+| 2D map | 3D globe |
+| --- | --- |
+| ![Viewer, 2D map](docs/screenshots/viewer-2d.png) | ![Viewer, 3D globe](docs/screenshots/viewer-3d.png) |
+
 ## Installation and quick start
 
 **Requirements:** Docker with Compose (recommended), or [uv](https://docs.astral.sh/uv/) with Python 3.12. Dependency versions are pinned in `uv.lock` (Basilisk `bsk` 2.12.2, BSK-RL 1.3.12).
