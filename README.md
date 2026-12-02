@@ -1,6 +1,7 @@
 # Online Learning for Earth Observation Scheduling
 
-Online learning for scheduling constellations of agile Earth Observation satellites (AEOS), built on the BSK-RL simulator.
+Online learning for scheduling constellations of agile Earth Observation satellites (AEOS), built on the BSK-RL simulator. 
+Master Thesis work, supervised by University of Calabria (Rende,IT) and University of Applied Sciences of Upper Austria (Hagenberg Campus, AT).
 
 ## Context
 
@@ -28,7 +29,6 @@ The design has two layers:
 A bridge will extract abstract instances (tasks, transition times, consumption) from BSK-RL scenarios. Only the bridge will know both layers.
 
 ```
-Progetto/
 ├── src/eosol/
 │   ├── config/        # scenario YAML loading and validation (pydantic)
 │   ├── sim/           # BSK-RL environment: orbits, satellites, target cells, episode loop
