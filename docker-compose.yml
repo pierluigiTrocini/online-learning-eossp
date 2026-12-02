@@ -1,0 +1,27 @@
+# eosol: containerized simulator (and, from step 5, the web viewer).
+#
+# First run: git submodule update --init   (BSK-RL in external/bsk_rl, tag v1.3.12)
+# Tests:     docker compose run --rm sim uv run --no-sync pytest
+# Episode:   docker compose run --rm sim uv run --no-sync python scripts/run_episode.py ...   (from step 3)
+#
+# No image build: official uv image + project mounted. The Linux venv lives in a named volume,
+# separate from the Mac .venv; `uv sync --frozen` installs exactly what uv.lock pins.
+services:
+  sim:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    working_dir: /app
+    environment:
+      UV_PROJECT_ENVIRONMENT: /venv     # Linux environment, not the host .venv
+      UV_LINK_MODE: copy
+      UV_PYTHON_DOWNLOADS: never        # use the image's Python 3.12
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - .:/app                          # project (runs/ is written here)
+      - sim-venv:/venv
+      - sim-cache:/root/.cache          # uv cache and Basilisk data, downloaded once
+    entrypoint: ["sh", "-c", "uv sync --frozen --quiet && exec \"$@\"", "--"]
+    command: ["uv", "run", "--no-sync", "pytest", "-q"]
+
+volumes:
+  sim-venv:
+  sim-cache:
