@@ -12,7 +12,7 @@ import subprocess
 import time
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -51,6 +51,10 @@ def _action_name(a: int) -> str:
 _STORAGE_FULL = 0.999
 
 
+class EpisodeStopped(Exception):
+    """Raised by an ``on_step`` callback to end the episode early (e.g. live restart)."""
+
+
 def _miss_reason(sat) -> str:
     """Why an Image action ended without the tasked target being acquired."""
     if not sat.is_alive():
@@ -66,6 +70,7 @@ def run_episode(
     policy_name: str = "greedy",
     seed_overrides: dict[str, int] | None = None,
     vizard_dir: str | Path | None = None,
+    on_step: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
     """Run one episode of ``cfg`` with seed ``cfg.seed`` and return the summary.
 
@@ -75,6 +80,9 @@ def run_episode(
         policy_name: ``"greedy"`` or ``"random"``.
         seed_overrides: Per-stream seeds (e.g. ``{"policy": 1}``).
         vizard_dir: Folder for Vizard files, if enabled.
+        on_step: Called after every simulator step with the simulated time [s], once the
+            step's rows have been emitted. It may block (pacing, pause) but must not touch
+            the environment; raising :class:`EpisodeStopped` ends the episode cleanly.
     """
     t_wall0 = time.perf_counter()
     seeds = SeedManager(cfg.seed, seed_overrides)
@@ -159,8 +167,13 @@ def run_episode(
 
     emit_states(0.0)
     emit_windows()
-    done = False
-    while not done and env.agents:
+    done = stopped = False
+    if on_step is not None:
+        try:
+            on_step(0.0)
+        except EpisodeStopped:
+            stopped = True
+    while not done and not stopped and env.agents:
         t0 = env.simulator.sim_time
         actions: dict[str, int] = {}
         storage_before = {n: float(sats[n].dynamics.storage_level) for n in env.agents}
@@ -213,9 +226,14 @@ def run_episode(
         emit_states(t1)
         emit_windows()
         done = any(terminated.values()) or any(truncated.values()) or t1 >= built.time_limit_s
+        if on_step is not None:
+            try:
+                on_step(t1)
+            except EpisodeStopped:
+                stopped = True
 
     for name in sorted(open_image):  # still running when the episode ended
-        emit_outcome(name, env.simulator.sim_time, "open", "episode_end")
+        emit_outcome(name, env.simulator.sim_time, "open", "stopped" if stopped else "episode_end")
     t_wall_end = time.perf_counter()
     sim_time = env.simulator.sim_time
     summary = dict(
@@ -227,6 +245,7 @@ def run_episode(
         n_duplicates=n_dup,
         downlinked_bits=_r(downlinked_bits, 1),
         alive=sorted(n for n, sat in sats.items() if sat.is_alive()),
+        stopped=stopped,
         timing=dict(
             build_and_reset_s=round(t_wall_reset - t_wall0, 3),
             episode_s=round(t_wall_end - t_wall_reset, 3),

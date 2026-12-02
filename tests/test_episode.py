@@ -129,7 +129,7 @@ def test_v1_one_outcome_per_image_action(walker_log):
         assert o["t_start"] <= o["t_end"]
         assert o["result"] in ("done", "missed", "open")
         assert (o["reason"] is None) == (o["result"] == "done")
-        assert o["reason"] in (None, "window_closed", "storage_full", "satellite_failed", "episode_end")
+        assert o["reason"] in (None, "window_closed", "storage_full", "satellite_failed", "episode_end", "stopped")
 
 
 def test_v1_done_outcomes_match_acquisitions(walker_log):

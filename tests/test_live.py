@@ -1,0 +1,182 @@
+"""Step 3 of point 2: live server (SSE). Live = replay; pacing never changes the data."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from eosol.config import load_config
+from eosol.live.hub import LiveHub
+from eosol.live.server import make_server
+from eosol.logging.episode_log import LogSink, read_log
+from eosol.sim.episode import run_episode
+
+SCEN = Path(__file__).parents[1] / "configs" / "scenarios"
+
+
+def _cfg(rounds: int = 1, seed: int = 0):
+    cfg = load_config(SCEN / "minimal_1sat.yaml", seed=seed)
+    return cfg.model_copy(update={"horizon": cfg.horizon.model_copy(update={"n_rounds": rounds})})
+
+
+class Live:
+    """A hub + HTTP server on a free port, run in background threads."""
+
+    def __init__(self, tmp: Path, **hub_kw) -> None:
+        self.hub = LiveHub(_cfg(), runs_root=tmp, **hub_kw)
+        self.server = make_server(self.hub, "127.0.0.1", 0)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.hub.start()
+
+    def get(self, path: str):
+        with urllib.request.urlopen(self.url + path, timeout=10) as r:
+            return json.loads(r.read())
+
+    def post(self, path: str, body) -> tuple[int, dict]:
+        req = urllib.request.Request(self.url + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def stream(self, until_event: str, max_s: float = 60.0) -> list[tuple[str, dict]]:
+        """Read SSE events until (and including) the first ``until_event``."""
+        out: list[tuple[str, dict]] = []
+        deadline = time.monotonic() + max_s
+        with urllib.request.urlopen(self.url + "/stream", timeout=max_s) as r:
+            event = None
+            for raw in r:
+                line = raw.decode().rstrip("\n")
+                if line.startswith("event: "):
+                    event = line[7:]
+                elif line.startswith("data: "):
+                    out.append((event, json.loads(line[6:])))
+                    if event == until_event:
+                        return out
+                if time.monotonic() > deadline:
+                    break
+        raise AssertionError(f"no {until_event!r} event within {max_s} s")
+
+    def close(self) -> None:
+        self.hub.shutdown()
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def live(tmp_path):
+    lv = Live(tmp_path, speed=None)
+    yield lv
+    lv.close()
+
+
+def _files(run_dir: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in sorted(run_dir.iterdir()) if p.name != "timing.json"}
+
+
+def test_live_equals_replay_and_offline(live, tmp_path):
+    """Rows streamed over SSE == the live log on disk == an offline run with the same seed."""
+    assert live.hub.wait_episode(1)
+    events = live.stream("end")  # snapshot of the finished episode
+    kinds = [e for e, _ in events]
+    assert kinds[:2] == ["status", "meta"] and kinds[-1] == "end"
+    streamed: dict[str, list] = {}
+    for e, d in events:
+        if e == "rows":
+            for table, row in d["rows"]:
+                streamed.setdefault(table, []).append(row)
+    run_dir = Path(live.hub.status()["run_dir"])
+    log = read_log(run_dir)
+    for table, rows in streamed.items():
+        assert rows == log[table], table
+    assert set(streamed) >= {"targets", "states", "actions"}
+
+    offline = tmp_path / "offline"
+    run_episode(_cfg(), LogSink(offline), policy_name="greedy")
+    assert _files(run_dir) == _files(offline)
+
+
+def test_speed_does_not_change_data(tmp_path):
+    lv = Live(tmp_path / "a", speed=40_000.0)  # 1 orbit ≈ 0.15 s of pacing
+    try:
+        assert lv.hub.wait_episode(1)
+        paced = Path(lv.hub.status()["run_dir"])
+    finally:
+        lv.close()
+    fast = tmp_path / "fast"
+    run_episode(_cfg(), LogSink(fast), policy_name="greedy")
+    assert _files(paced) == _files(fast)
+
+
+def test_pause_and_resume(tmp_path):
+    lv = Live(tmp_path, speed=2_000.0)  # 1 orbit ≈ 3 s
+    try:
+        time.sleep(0.8)
+        lv.post("/control", {"action": "pause"})
+        time.sleep(0.4)
+        t_paused = lv.get("/status")["t"]
+        time.sleep(1.0)
+        st = lv.get("/status")
+        assert st["paused"] and st["t"] == t_paused and not st["done"]
+        lv.post("/control", {"action": "resume"})
+        time.sleep(0.8)
+        assert lv.get("/status")["t"] > t_paused
+    finally:
+        lv.close()
+
+
+def test_restart_with_seed_and_policy(live):
+    assert live.hub.wait_episode(1)
+    code, st = live.post("/control", {"action": "restart", "seed": 3, "policy": "random"})
+    assert code == 200
+    assert live.hub.wait_episode(2)
+    st = live.get("/status")
+    assert (st["episode_id"], st["seed"], st["policy"]) == (2, 3, "random")
+    events = live.stream("meta")
+    assert events[-1][1]["episode_id"] == 2 and events[-1][1]["meta"]["seed"] == 3
+
+
+def test_bad_control_and_scenario_leave_episode_untouched(live):
+    assert live.hub.wait_episode(1)
+    assert live.post("/control", {"action": "fly"})[0] == 400
+    assert live.post("/control", {"action": "speed", "speed": -1})[0] == 400
+    code, body = live.post("/scenario", {"config": {"name": "x"}})
+    assert code == 400 and body["errors"] and any("horizon" in e for e in body["errors"])
+    code, body = live.post("/scenario", {"name": "does_not_exist"})
+    assert code == 400
+    time.sleep(0.5)
+    assert live.get("/status")["episode_id"] == 1
+
+
+def test_valid_scenario_restarts(live):
+    assert live.hub.wait_episode(1)
+    cfg = _cfg(rounds=1, seed=5).model_dump(mode="json")
+    code, body = live.post("/scenario", {"config": cfg})
+    assert code == 200 and body["seed"] == 5
+    assert live.hub.wait_episode(2)
+    assert live.get("/config")["seed"] == 5
+    assert "minimal_1sat" in live.get("/scenarios")
+
+
+def test_snapshot_mid_episode(tmp_path):
+    """A client joining mid-episode receives all rows produced so far, then new ones."""
+    lv = Live(tmp_path, speed=3_000.0)
+    try:
+        time.sleep(1.0)
+        events = lv.stream("end", max_s=30)
+        assert lv.hub.wait_episode(1)
+        streamed = [row for e, d in events if e == "rows" for row in d["rows"]]
+        log = read_log(Path(lv.hub.status()["run_dir"]))
+        n_rows = sum(len(v) for k, v in log.items() if k not in ("meta", "summary", "timing"))
+        assert len(streamed) == n_rows
+        assert sum(1 for e, _ in events if e == "rows") > 2  # snapshot + live steps
+    finally:
+        lv.close()
