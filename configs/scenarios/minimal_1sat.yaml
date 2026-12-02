@@ -1,0 +1,24 @@
+# Smoke-test scenario: one satellite, coarse grid, few targets. Neutral parameters.
+schema_version: 1
+name: minimal_1sat
+seed: 0
+horizon:
+  n_rounds: 2
+constellation:
+  type: explicit
+  orbits:
+    - {name: sat0, altitude_km: 500, inclination_deg: 97.4, raan_deg: 0, true_anomaly_deg: 0}
+satellite:
+  memory_budget: 1.0
+  energy_budget: 1.0
+  max_off_nadir_deg: 45
+  slew: {omega_max_deg_s: 3.0, alpha_max_deg_s2: 1.0}
+ground:
+  min_elev_deg: 10
+  stations:
+    - {name: gs_a, lat_deg: 40.0, lon_deg: 15.0}
+cells:
+  gamma_deg: 30
+  targets_per_cell: 2
+discretization:
+  delta_s: 10

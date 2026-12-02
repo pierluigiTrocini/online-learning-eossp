@@ -1,0 +1,37 @@
+# Reference constellation: Walker-delta 97.4°:4/2/1 at 500 km. Neutral parameters.
+schema_version: 1
+name: walker_4sat
+seed: 0
+horizon:
+  n_rounds: 15
+constellation:
+  type: walker_delta
+  n_planes: 2
+  sats_per_plane: 2
+  altitude_km: 500
+  inclination_deg: 97.4
+  phasing: 1
+satellite:
+  memory_budget: 1.0
+  energy_budget: 1.0
+  max_off_nadir_deg: 45
+  slew: {omega_max_deg_s: 3.0, alpha_max_deg_s2: 1.0}
+ground:
+  min_elev_deg: 10
+  stations:
+    - {name: gs_a, lat_deg: 40.0, lon_deg: 15.0}
+    - {name: gs_b, lat_deg: -30.0, lon_deg: 120.0}
+cells:
+  gamma_deg: 30            # K = 72
+  targets_per_cell: 5
+discretization:
+  delta_s: 10
+features:
+  round_env: false
+  cells: false
+  joint_plan: false
+  ground_reward: false
+  nonstationarity: false
+  emergency: false
+viz:
+  vizard: false

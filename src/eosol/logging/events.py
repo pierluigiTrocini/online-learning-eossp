@@ -1,0 +1,64 @@
+"""Event sinks: the simulator emits table rows; sinks store or stream them.
+
+The same events feed the episode log on disk (:class:`~eosol.logging.episode_log.LogSink`)
+and, from point 2, the live stream to the web viewer. Live and replay therefore show
+exactly the same data.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Iterable
+
+#: Tables of log schema v0 (implementation plan 01, §3.6).
+TABLES_V0: tuple[str, ...] = ("targets", "states", "actions", "acquisitions", "downlinks")
+LOG_SCHEMA_VERSION = 0
+
+
+class EventSink:
+    """Receiver of episode events. Subclasses override what they need."""
+
+    def start(self, meta: dict[str, Any]) -> None:
+        """Called once before the first event, with the episode metadata."""
+
+    def emit(self, table: str, row: dict[str, Any]) -> None:
+        """One row of ``table``."""
+
+    def close(self, summary: dict[str, Any]) -> None:
+        """Called once at the end of the episode."""
+
+
+class MultiSink(EventSink):
+    """Fan-out to several sinks."""
+
+    def __init__(self, sinks: Iterable[EventSink]) -> None:
+        self.sinks = list(sinks)
+
+    def start(self, meta):
+        for s in self.sinks:
+            s.start(meta)
+
+    def emit(self, table, row):
+        for s in self.sinks:
+            s.emit(table, row)
+
+    def close(self, summary):
+        for s in self.sinks:
+            s.close(summary)
+
+
+class MemorySink(EventSink):
+    """Keeps everything in memory (tests)."""
+
+    def __init__(self) -> None:
+        self.meta: dict[str, Any] | None = None
+        self.tables: dict[str, list[dict[str, Any]]] = {t: [] for t in TABLES_V0}
+        self.summary: dict[str, Any] | None = None
+
+    def start(self, meta):
+        self.meta = meta
+
+    def emit(self, table, row):
+        self.tables.setdefault(table, []).append(row)
+
+    def close(self, summary):
+        self.summary = summary

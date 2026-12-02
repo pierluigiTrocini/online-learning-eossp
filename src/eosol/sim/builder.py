@@ -1,0 +1,99 @@
+"""Translate a :class:`ScenarioConfig` into a BSK-RL ``ConstellationTasking`` environment."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+from Basilisk.utilities import orbitalMotion
+from bsk_rl import ConstellationTasking, data
+
+from eosol.config.models import ScenarioConfig
+from eosol.geometry import min_elevation_for_off_nadir
+from eosol.seeding import SeedManager
+from eosol.sim.cells import TargetSpec, generate_targets
+from eosol.sim.orbits import OrbitElements, constellation_orbits, round_period_s
+from eosol.sim.satellites import make_satellite_class
+from eosol.sim.scenario import FixedTargets
+
+_UNIMPLEMENTED_FEATURES = ("round_env", "cells", "joint_plan", "ground_reward", "nonstationarity", "emergency")
+
+
+@dataclass
+class BuiltScenario:
+    """The BSK-RL environment plus the eosol-side data it was built from."""
+
+    env: ConstellationTasking
+    orbits: list[OrbitElements]
+    targets: list[TargetSpec]
+    round_period_s: float
+    time_limit_s: float
+    target_by_id: dict[str, TargetSpec] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.target_by_id = {t.target_id: t for t in self.targets}
+
+
+def _classic_elements(o: OrbitElements) -> orbitalMotion.ClassicElements:
+    oe = orbitalMotion.ClassicElements()
+    oe.a, oe.e = o.a_m, o.e
+    oe.i, oe.Omega = np.radians(o.i_deg), np.radians(o.raan_deg)
+    oe.omega, oe.f = np.radians(o.argp_deg), np.radians(o.f_deg)
+    return oe
+
+
+def _sat_args(cfg: ScenarioConfig, o: OrbitElements, battery_capacity_ws: float) -> dict:
+    """Constant sat_args: every value BSK-RL would draw at random is fixed here."""
+    s = cfg.satellite
+    args = dict(
+        oe=_classic_elements(o),
+        imageTargetMinimumElevation=min_elevation_for_off_nadir(s.max_off_nadir_deg, o.altitude_m),
+        storedCharge_Init=s.initial_battery_fraction * battery_capacity_ws,
+        sigma_init=np.zeros(3),
+        omega_init=np.zeros(3),
+        wheelSpeeds=np.zeros(3),
+    )
+    args.update(s.bsk_sat_args)
+    return args
+
+
+def build_env(cfg: ScenarioConfig, seeds: SeedManager, vizard_dir: str | Path | None = None) -> BuiltScenario:
+    """Build the point-1 environment (all feature flags off).
+
+    Args:
+        cfg: Validated scenario.
+        seeds: Seed manager; ``targets`` and ``priorities`` streams generate the catalogue.
+        vizard_dir: Folder for Vizard files, or ``None`` to disable them.
+    """
+    on = [f for f in _UNIMPLEMENTED_FEATURES if getattr(cfg.features, f)]
+    if on:
+        raise NotImplementedError(f"features not implemented yet: {on}")
+
+    orbits = constellation_orbits(cfg)
+    targets = generate_targets(cfg.cells, seeds.fresh_generator("targets"), seeds.fresh_generator("priorities"))
+    sat_cls = make_satellite_class(cfg.satellite.n_ahead_image)
+    battery_capacity = float(cfg.satellite.bsk_sat_args.get("batteryStorageCapacity", sat_cls.default_sat_args()["batteryStorageCapacity"]))
+    satellites = [sat_cls(name=o.name, sat_args=_sat_args(cfg, o, battery_capacity)) for o in orbits]
+
+    world_args = dict(
+        utc_init=cfg.simulation.epoch_utc,
+        groundStationsData=[
+            dict(name=g.name, lat=g.lat_deg, long=g.lon_deg, elev=g.altitude_m) for g in cfg.ground.stations
+        ],
+        gsMinimumElevation=np.radians(cfg.ground.min_elev_deg),
+    )
+    period = round_period_s(cfg)
+    time_limit = cfg.horizon.n_rounds * period
+    env = ConstellationTasking(
+        satellites=satellites,
+        scenario=FixedTargets(targets),
+        rewarder=data.UniqueImageReward(),  # native control reward only (point 1)
+        world_args=world_args,
+        sim_rate=cfg.simulation.sim_rate_s,
+        max_step_duration=cfg.simulation.state_dt_s,
+        time_limit=time_limit,
+        vizard_dir=str(vizard_dir) if vizard_dir is not None else None,
+        log_level="WARNING",
+    )
+    return BuiltScenario(env=env, orbits=orbits, targets=targets, round_period_s=period, time_limit_s=time_limit)
