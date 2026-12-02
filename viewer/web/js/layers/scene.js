@@ -2,20 +2,21 @@
 
 import { INK, MONO, rgba, satColor } from "../theme.js";
 
-/** Polyline over (lon, lat) samples [i0, i1], broken at the antimeridian. */
-function polyline(c, P, lon, lat, i0, i1) {
+/** Polyline over (lon, lat) samples [i0, i1], broken at the antimeridian (2D) and on the hidden side (3D). */
+function polyline(c, P, lon, lat, i0, i1, wrap) {
   let pen = false;
   c.beginPath();
   for (let i = i0; i <= i1; i++) {
-    if (i > i0 && Math.abs(lon[i] - lon[i - 1]) > 180) pen = false;
-    const [x, y] = P(lon[i], lat[i]);
-    pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true;
+    if (wrap && i > i0 && Math.abs(lon[i] - lon[i - 1]) > 180) pen = false;
+    const p = P(lon[i], lat[i]);
+    if (!p) { pen = false; continue; }
+    pen ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); pen = true;
   }
   c.stroke();
 }
 
 /** Ground tracks: one round period Π back (solid) and Π/2 ahead (dashed, replay only). */
-export function tracks(c, P, { ep, t, opts, sel }) {
+export function tracks(c, P, { ep, t, opts, sel, wrap }) {
   if (!opts.tracks) return;
   const back = ep.period || 5700, ahead = ep.source === "replay" ? (ep.period || 5700) / 2 : 0;
   ep.tracks.forEach((tr, k) => {
@@ -23,8 +24,8 @@ export function tracks(c, P, { ep, t, opts, sel }) {
     const col = satColor(k), now = tr.at(t).i;
     const iBack = Math.max(0, lowerIndex(tr.t, t - back)), iAhead = Math.min(n - 1, lowerIndex(tr.t, t + ahead) + 1);
     c.lineWidth = k === sel ? 2 : 1.5; c.strokeStyle = rgba(col, k === sel ? 0.95 : 0.75); c.setLineDash([]);
-    polyline(c, P, tr.lon, tr.lat, iBack, now);
-    if (iAhead > now) { c.lineWidth = 1; c.strokeStyle = rgba(col, 0.45); c.setLineDash([4, 4]); polyline(c, P, tr.lon, tr.lat, now, iAhead); c.setLineDash([]); }
+    polyline(c, P, tr.lon, tr.lat, iBack, now, wrap);
+    if (iAhead > now) { c.lineWidth = 1; c.strokeStyle = rgba(col, 0.45); c.setLineDash([4, 4]); polyline(c, P, tr.lon, tr.lat, now, iAhead, wrap); c.setLineDash([]); }
   });
 }
 
@@ -35,7 +36,8 @@ export function targets(c, P, { ep, t, opts, view }) {
   if (!opts.targets) return;
   c.lineWidth = 1;
   for (const g of ep.targets) {
-    const [x, y] = P(g.lon_deg, g.lat_deg);
+    const p = P(g.lon_deg, g.lat_deg); if (!p) continue;
+    const [x, y] = p;
     if (x < -10 || x > view.W + 10 || y < -10 || y > view.H + 10) continue;
     const r = 1.8 + 2.2 * Math.min(1, g.priority), acq = ep.firstAcq.get(g.target_id);
     if (acq !== undefined && acq <= t) { c.fillStyle = INK.primary; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
@@ -48,7 +50,8 @@ export function stations(c, P, { ep, view, opts }) {
   if (!opts.stations) return;
   c.font = `11px ${MONO}`; c.textBaseline = "middle";
   for (const g of ep.stations) {
-    const [x, y] = P(g.lon_deg, g.lat_deg);
+    const p = P(g.lon_deg, g.lat_deg); if (!p) continue;
+    const [x, y] = p;
     if (x < -40 || x > view.W + 40) continue;
     c.fillStyle = INK.primary; c.strokeStyle = "#1F0318"; c.lineWidth = 2;
     c.beginPath(); c.moveTo(x, y - 6); c.lineTo(x + 5.5, y + 4); c.lineTo(x - 5.5, y + 4); c.closePath(); c.stroke(); c.fill();
@@ -66,7 +69,8 @@ export function satellites(c, P, { ep, view, sel, follow, cache }) {
   c.font = `11px ${MONO}`; c.textBaseline = "middle";
   ep.tracks.forEach((tr, k) => {
     const s = cache.state[k]; if (!s) return;
-    const [x, y] = P(s.lon, s.lat); if (x < -20 || x > view.W + 20) return;
+    const p = P(s.lon, s.lat, satRho(ep, k)); if (!p) return;
+    const [x, y] = p; if (x < -20 || x > view.W + 20) return;
     const col = satColor(k);
     c.fillStyle = "#1F0318"; c.fillRect(x - 6, y - 6, 12, 12);   // 2px surface ring
     c.fillStyle = col; c.fillRect(x - 4, y - 4, 8, 8);
@@ -74,4 +78,10 @@ export function satellites(c, P, { ep, view, sel, follow, cache }) {
     label(c, tr.name, x + 12, y - 9, INK.primary);
     view.hits.push({ x, y, k });
   });
+}
+
+/** Orbit radius of satellite k in Earth radii (the 3D view draws satellites above the surface). */
+export function satRho(ep, k) {
+  const R = ep.meta.earth_radius_m ?? 6378136.6;
+  return (ep.sats[k].a_m ?? R) / R;
 }

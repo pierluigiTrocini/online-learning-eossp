@@ -2,7 +2,7 @@
 
 import { INK, LAND, MONO, SEA } from "../theme.js";
 
-export function background(c, P, { view, assets }) {
+export function background(c, P, { view, assets }) {   // 2D only: the globe draws its own Earth
   const [x0, y0] = P(-180, 90), [x1, y1] = P(180, -90);
   c.fillStyle = SEA; c.fillRect(x0, y0, x1 - x0, y1 - y0);
   if (assets.coast) {
@@ -15,7 +15,7 @@ export function background(c, P, { view, assets }) {
   }
 }
 
-/** Graticule with degree labels; the step adapts to the zoom. */
+/** Graticule with degree labels; the step adapts to the zoom (2D only). */
 export function graticule(c, P, { view }) {
   const sc = view.sc, step = [5, 10, 15, 30, 45].find(g => g * sc >= 60) ?? 45;
   c.strokeStyle = INK.faint; c.lineWidth = 1; c.beginPath();
@@ -28,3 +28,6 @@ export function graticule(c, P, { view }) {
   c.textBaseline = "middle";
   for (let lat = -90 + step; lat < 90; lat += step) { const [x, y] = P(-180, lat); const xx = Math.max(x, 44); if (y > 14 && y < view.H - 8) c.fillText(`${lat}°`, xx + 4, y - 6); }   // clear of the zoom buttons
 }
+
+background.only2d = true;
+graticule.only2d = true;

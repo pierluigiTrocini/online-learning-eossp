@@ -11,6 +11,7 @@ import { EventLog, bindLogKeyboard } from "./ui/log.js";
 import { LayersPanel } from "./ui/layers.js";
 import { SatCard } from "./ui/satcard.js";
 import { Timeline, fmtT } from "./ui/timeline.js";
+import { Globe3D } from "./views/globe3d.js";
 import { Map2D } from "./views/map2d.js";
 
 const $ = id => document.getElementById(id);
@@ -26,7 +27,7 @@ const layers = new LayersPanel($("layers"), (opts, id) => {
 });
 const opts = layers.opts;
 
-const view = new Map2D($("map"), {
+const viewHandlers = {
   onPick: k => {
     if (k < 0) return;
     if (k === S.sel && opts.follow) layers.set("follow", false);    // second click: stop following
@@ -38,7 +39,25 @@ const view = new Map2D($("map"), {
     if (what === "pan" && opts.follow) layers.set("follow", false);   // dragging the map ends following; zoom keeps it
     touch();
   },
-});
+};
+let view = new Map2D($("map"), viewHandlers);
+
+/** Switch 2D <-> 3D keeping the point being looked at. Falls back to 2D without WebGL. */
+function setView(kind) {
+  if (kind === view.kind) return;
+  const c = view.kind === "2d" ? { lon: ((view.cam.cx + 180) % 360 + 360) % 360 - 180, lat: view.cam.cy } : { lon: view.cam.lon, lat: view.cam.lat };
+  let next = kind === "3d" ? new Globe3D($("map"), viewHandlers) : new Map2D($("map"), viewHandlers);
+  if (kind === "3d" && !next.ok) {
+    $("status").textContent = "WebGL is not available: staying in 2D";
+    next = new Map2D($("map"), viewHandlers); kind = "2d";
+  }
+  next.centerOn(c.lon, c.lat);
+  view = next;
+  for (const k of ["2d", "3d"]) { const b = $(`view-${k}`); b.classList.toggle("on", k === kind); b.setAttribute("aria-pressed", String(k === kind)); }
+  card.offset = null; touch(); writeHash();
+}
+$("view-2d").addEventListener("click", () => setView("2d"));
+$("view-3d").addEventListener("click", () => setView("3d"));
 new ResizeObserver(() => { view.resize(); touch(); }).observe($("stage"));
 
 const card = new SatCard($("stage"), () => layers.set("card", false));
@@ -131,6 +150,7 @@ function writeHash() {
   if (!S.ep) return;
   const h = new URLSearchParams({ run: S.ep.name, t: String(Math.round(S.t)) });
   if (S.sel >= 0) h.set("sat", S.ep.sats[S.sel].name);
+  if (view.kind === "3d") h.set("view", "3d");
   history.replaceState(null, "", "#" + h.toString());
 }
 
@@ -153,6 +173,7 @@ async function boot() {
   $("run").value = first;
   await openRun(first);
   if (want.sat && S.ep && S.ep.satIndex.has(want.sat)) { S.sel = S.ep.satIndex.get(want.sat); touch(); }
+  if (want.view === "3d") setView("3d");
 }
 
 // ---------------------------------------------------------------- controls
@@ -169,6 +190,8 @@ addEventListener("keydown", e => {
   else if (e.code === "ArrowLeft") { e.preventDefault(); S.t = Math.max(0, S.t - step); setPlaying(false); }
   else if (e.key === "f" || e.key === "F") { if (S.sel < 0) S.sel = 0; layers.set("follow", !opts.follow); }
   else if (e.key === "Escape") { layers.set("follow", false); S.sel = -1; touch(); }
+  else if (e.key === "2") setView("2d");
+  else if (e.key === "3") setView("3d");
 });
 
 // ---------------------------------------------------------------- render loop
@@ -185,7 +208,7 @@ function frame(now) {
     dirty = false;
     const cache = frameCache(S.ep, S.t);
     const follow = opts.follow && S.sel >= 0;
-    if (follow && cache.state[S.sel]) { if (view.cam.z < 3) view.cam.z = 3; view.centerOn(cache.state[S.sel].lon, cache.state[S.sel].lat); }
+    if (follow && cache.state[S.sel]) { const zf = view.followZoom ?? 3; if (view.cam.z < zf) view.cam.z = zf; view.centerOn(cache.state[S.sel].lon, cache.state[S.sel].lat); }
     view.draw(LAYERS, { ep: S.ep, t: S.t, opts, sel: S.sel, follow, assets, cache });
     timeline.update(S.t, S.playing);
     if (dock.open && dock.pane === "log") log.render(S.t, !S.playing);
@@ -201,4 +224,4 @@ requestAnimationFrame(frame);
 boot();
 
 // exposed for debugging in the browser console only
-window.eosol = { S, view, opts, fmtT };
+window.eosol = { S, opts, fmtT, frameCache, LAYERS, assets, get view() { return view; } };

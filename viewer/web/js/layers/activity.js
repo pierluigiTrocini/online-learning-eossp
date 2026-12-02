@@ -2,6 +2,7 @@
 
 import { REASON_TEXT, satActivity } from "../data/derive.js";
 import { INK, MONO, STATUS, rgba, satColor } from "../theme.js";
+import { satRho } from "./scene.js";
 
 const D2R = Math.PI / 180;
 
@@ -24,9 +25,16 @@ export function ring(lat0, lon0, lam, n = 96) {
   return pts;
 }
 
+/** Path of a ring; returns true if every point is visible (then it can be filled). */
 function strokeRing(c, P, pts) {
+  let pen = false, all = true;
   c.beginPath();
-  pts.forEach(([lon, lat], i) => { const [x, y] = P(lon, lat); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+  for (const [lon, lat] of pts) {
+    const p = P(lon, lat);
+    if (!p) { pen = false; all = false; continue; }
+    pen ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); pen = true;
+  }
+  return all;
 }
 
 const altitude = (ep, k) => (ep.sats[k].a_m ?? 6878136.6) - (ep.meta.earth_radius_m ?? 6378136.6);
@@ -39,8 +47,8 @@ export function footprints(c, P, { ep, t, opts, cache }) {
     const s = cache.state[k]; if (!s) return;
     const lam = zoneAngle(R, altitude(ep, k), ep.sats[k].image_min_elev_deg ?? 45);
     const col = satColor(k);
-    strokeRing(c, P, ring(s.lat, s.lon, lam));
-    c.fillStyle = rgba(col, 0.12); c.fill(); c.strokeStyle = rgba(col, 0.85); c.lineWidth = 1; c.stroke();
+    if (strokeRing(c, P, ring(s.lat, s.lon, lam))) { c.fillStyle = rgba(col, 0.12); c.fill(); }
+    c.strokeStyle = rgba(col, 0.85); c.lineWidth = 1; c.stroke();
   });
 }
 
@@ -62,14 +70,15 @@ export function links(c, P, { ep, opts, cache }) {
   if (!opts.links) return;
   ep.tracks.forEach((tr, k) => {
     const s = cache.state[k], a = cache.activity[k]; if (!s || !a) return;
-    const [x0, y0] = P(s.lon, s.lat), col = satColor(k);
+    const p0 = P(s.lon, s.lat, satRho(ep, k)), col = satColor(k); if (!p0) return;
+    const [x0, y0] = p0;
     if (a.pointing) {
-      const g = ep.targets[ep.targetIndex.get(a.pointing)];
-      if (g) { const [x1, y1] = P(near(g.lon_deg, s.lon), g.lat_deg); c.strokeStyle = rgba(col, 0.9); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.strokeRect(x1 - 6, y1 - 6, 12, 12); }
+      const g = ep.targets[ep.targetIndex.get(a.pointing)], p1 = g && P(near(g.lon_deg, s.lon), g.lat_deg);
+      if (p1) { const [x1, y1] = p1; c.strokeStyle = rgba(col, 0.9); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.strokeRect(x1 - 6, y1 - 6, 12, 12); }
     }
     if (a.downlink) {
-      const g = ep.stations.find(st => st.name === a.downlink.station);
-      if (g) { const [x1, y1] = P(near(g.lon_deg, s.lon), g.lat_deg); c.setLineDash([5, 4]); c.strokeStyle = rgba(col, 0.9); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.setLineDash([]); }
+      const g = ep.stations.find(st => st.name === a.downlink.station), p1 = g && P(near(g.lon_deg, s.lon), g.lat_deg);
+      if (p1) { const [x1, y1] = p1; c.setLineDash([5, 4]); c.strokeStyle = rgba(col, 0.9); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.setLineDash([]); }
     }
   });
 }
@@ -104,7 +113,8 @@ export function labels(c, P, { ep, opts, cache, view }) {
     const stName = a.downlink ? a.downlink.station : a.stationInView;
     if (stName) {
       const g = ep.stations.find(st => st.name === stName);
-      if (g) { const [x, y] = P(near(g.lon_deg, s.lon), g.lat_deg); tag(x + 10, y + 10, k, "⇄", INK.primary, a.downlink ? `downlink to ${stName}` : `${stName} in view`); }
+      const p = g && P(near(g.lon_deg, s.lon), g.lat_deg);
+      if (p) { const [x, y] = p; tag(x + 10, y + 10, k, "⇄", INK.primary, a.downlink ? `downlink to ${stName}` : `${stName} in view`); }
     }
   });
 }

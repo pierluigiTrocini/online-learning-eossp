@@ -7,6 +7,7 @@ export const LAYER_GROUPS = [
     { id: "tracks", label: "Ground tracks", on: true },
     { id: "targets", label: "Targets", on: true },
     { id: "stations", label: "Ground stations", on: true },
+    { id: "daynight", label: "Day / night (3D, approximate Sun)", on: true },
   ] },
   { title: "Activity", items: [
     { id: "footprint", label: "Imaging field of regard", on: true },

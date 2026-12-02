@@ -43,7 +43,8 @@ input[type=checkbox] { accent-color: var(--accent); margin: 0 6px 0 0; vertical-
 main { display: grid; grid-template-columns: minmax(0, 1fr) 290px; min-height: 0; }
 #stage { position: relative; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
 #map { position: absolute; inset: 0; }
-#map canvas { display: block; cursor: grab; touch-action: none; }
+#map canvas { position: absolute; left: 0; top: 0; display: block; cursor: grab; touch-action: none; }
+#map canvas.globe-gl { pointer-events: none; }
 .map-tools { position: absolute; top: 10px; left: 10px; display: flex; flex-direction: column; gap: 4px; }
 .map-tools button { width: 28px; height: 28px; padding: 0; background: rgba(31,3,24,.85); }
 .map-hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; background: rgba(31,3,24,.9); border: 1px solid var(--line); pointer-events: none; }
