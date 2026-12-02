@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from eosol.logging.events import EventSink
+from eosol.logging.events import LOG_SCHEMA_VERSION, EventSink
 
 if TYPE_CHECKING:
     from eosol.live.hub import LiveHub
@@ -23,7 +23,7 @@ class StreamSink(EventSink):
 
     def start(self, meta):
         self._pending = []
-        self.hub.episode_started(meta)
+        self.hub.episode_started({"log_schema_version": LOG_SCHEMA_VERSION, **meta})  # same as meta.json
 
     def emit(self, table, row):
         self._pending.append([table, row])

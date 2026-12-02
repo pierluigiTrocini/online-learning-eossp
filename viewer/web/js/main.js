@@ -1,12 +1,15 @@
-// eosol viewer — entry point: replay of episode logs served under /runs/ (plan 02, steps 4–5).
+// eosol viewer — entry point: replay of episode logs under /runs/ and live episodes from /live/ (plan 02).
 // State lives in `S`; the canvas is redrawn only when something changed (`dirty`).
 
+import { LiveClient, liveAvailable } from "./data/live.js";
 import { listRuns, loadRun } from "./data/replay.js";
 import { coverage, footprints, frameCache, labels, links } from "./layers/activity.js";
 import { background, graticule } from "./layers/base.js";
 import { satellites, stations, targets, tracks } from "./layers/scene.js";
 import { satColor } from "./theme.js";
 import { Charts } from "./ui/charts.js";
+import { ScenarioEditor } from "./ui/editor.js";
+import { exportCharts, exportMap } from "./ui/export.js";
 import { EventLog, bindLogKeyboard } from "./ui/log.js";
 import { LayersPanel } from "./ui/layers.js";
 import { SatCard } from "./ui/satcard.js";
@@ -16,6 +19,8 @@ import { Map2D } from "./views/map2d.js";
 
 const $ = id => document.getElementById(id);
 const S = { ep: null, t: 0, playing: false, sel: -1 };
+const L = { on: false, follow: true, status: null, client: null };     // live mode
+const LIVE_RUN = "__live__";
 const assets = { coast: null };
 let dirty = true;
 const touch = () => { dirty = true; };
@@ -62,20 +67,29 @@ new ResizeObserver(() => { view.resize(); touch(); }).observe($("stage"));
 
 const card = new SatCard($("stage"), () => layers.set("card", false));
 
+/** Go to simulated time t (clamped to the data available; in live this leaves "follow latest"). */
+function seekTo(t) {
+  if (!S.ep) return;
+  const tMax = S.ep.source === "live" ? S.ep.tEnd : S.ep.duration;
+  S.t = Math.max(0, Math.min(tMax, t)); setPlaying(false);
+  if (L.on) { L.follow = false; updateLiveBar(); }
+  touch();
+}
+
 const timeline = new Timeline(document.querySelector(".timeline"), {
-  onSeek: t => { S.t = t; setPlaying(false); touch(); },
+  onSeek: t => seekTo(t),
   onPlay: () => { if (!S.playing && S.ep && S.t >= S.ep.duration - 1) S.t = 0; setPlaying(!S.playing); },
 });
 
 /** Clicking an event brings the whole view back to that instant (time, satellite, follow). */
 function seekEvent(e) {
   if (!e) return;
-  S.t = e.t; setPlaying(false);
+  seekTo(e.t);
   if (e.k >= 0) { S.sel = e.k; card.offset = null; layers.set("follow", true); }
   touch();
 }
 const log = new EventLog($("log"), seekEvent);
-const charts = new Charts($("charts"), t => { S.t = Math.max(0, Math.min(S.ep.duration, t)); setPlaying(false); touch(); });
+const charts = new Charts($("charts"), t => seekTo(t));
 
 // bottom dock: tabs (event log | charts) and collapse
 const dock = { pane: "log", open: true };
@@ -131,24 +145,87 @@ function fillEpisode(ep) {
 }
 
 // ---------------------------------------------------------------- loading
+function setEpisode(ep, t = 0) {
+  const keepSel = S.ep && S.sel >= 0 && ep.satIndex.has(S.ep.sats[S.sel]?.name) ? ep.satIndex.get(S.ep.sats[S.sel].name) : -1;
+  S.ep = ep; S.t = Math.min(t, ep.duration); S.sel = keepSel; setPlaying(false);
+  if (keepSel < 0) layers.set("follow", false);
+  timeline.setEpisode(ep); log.setEpisode(ep); charts.setEpisode(ep); fillEpisode(ep);
+  writeHash(); touch();
+}
+
 async function openRun(name) {
-  $("msg").hidden = true; $("status").textContent = `loading ${name}…`;
+  $("msg").hidden = true;
+  if (name === LIVE_RUN) return startLive();
+  stopLive();
+  $("status").textContent = `loading ${name}…`;
   try {
-    const ep = await loadRun(name);
-    S.ep = ep; S.t = Math.min(S.t, ep.duration); S.sel = -1; layers.set("follow", false); setPlaying(false);
-    timeline.setEpisode(ep); log.setEpisode(ep); charts.setEpisode(ep); fillEpisode(ep);
+    setEpisode(await loadRun(name), S.t);
     $("status").textContent = "";
-    writeHash();
   } catch (e) {
     $("msg").hidden = false; $("msg").textContent = String(e.message || e); $("status").textContent = "";
   }
   touch();
 }
 
+// ---------------------------------------------------------------- live mode
+const editor = new ScenarioEditor($("scenario-dlg"), { get status() { return L.status; }, config: () => L.client.config(), scenarios: () => L.client.scenarios(), scenario: b => L.client.scenario(b), control: m => L.client.control(m) }, msg => { $("lv-info").textContent = msg; });
+
+function startLive() {
+  if (L.on) return;
+  L.on = true; L.follow = true;
+  document.querySelector(".lg-list").setAttribute("aria-live", "off");   // too many events to announce in live
+  $("live-bar").hidden = false; $("tl-play").hidden = true; document.querySelector("#tl-speed").closest(".field").hidden = true;
+  $("status").textContent = "connecting to the live server…";
+  L.client = new LiveClient({
+    onEpisode: ep => { setEpisode(ep, 0); L.follow = true; $("status").textContent = ""; updateLiveBar(); },
+    onRows: () => { if (L.follow) touch(); else timeline.marksKey = ""; liveEpisodePanel(); touch(); },
+    onStatus: st => { L.status = st; updateLiveBar(); },
+    onEnd: ep => { fillEpisode(ep); $("lv-info").textContent = `episode finished · log saved in ${L.status?.run_dir ?? "runs/live/"}`; refreshRuns(); },
+    onError: msg => { $("status").textContent = msg; },
+  });
+  L.client.connect();
+}
+
+function stopLive() {
+  if (!L.on) return;
+  L.on = false; if (L.client) L.client.close(); L.client = null; L.status = null;
+  document.querySelector(".lg-list").setAttribute("aria-live", "polite");
+  $("live-bar").hidden = true; $("tl-play").hidden = false; document.querySelector("#tl-speed").closest(".field").hidden = false;
+}
+
+let lastPanel = 0;
+function liveEpisodePanel() {                         // keep the side panel counters fresh, at most once per second
+  const now = performance.now(); if (now - lastPanel < 1000 || !S.ep) return; lastPanel = now; fillEpisode(S.ep);
+}
+
+function updateLiveBar() {
+  const st = L.status; if (!st) return;
+  $("lv-pause").textContent = st.paused ? "Resume sim" : "Pause sim";
+  $("lv-speed").value = String(st.speed);
+  $("lv-follow").classList.toggle("on", L.follow);
+  $("lv-follow").setAttribute("aria-pressed", String(L.follow));
+  if (st.error) $("lv-info").textContent = st.error;
+  else if (!st.done) $("lv-info").textContent = `${st.scenario} · seed ${st.seed} · ${st.policy} · ${st.paused ? "paused" : "running"}${L.follow ? "" : " · viewing the past"}`;
+}
+
+$("lv-pause").addEventListener("click", () => L.client && L.client.control({ action: L.status && L.status.paused ? "resume" : "pause" }));
+$("lv-speed").addEventListener("change", e => L.client && L.client.control({ action: "speed", speed: e.target.value === "max" ? "max" : +e.target.value }));
+$("lv-follow").addEventListener("click", () => { L.follow = true; updateLiveBar(); touch(); });
+$("lv-scenario").addEventListener("click", () => editor.open());
+
+async function refreshRuns() {
+  const cur = $("run").value, live = await liveAvailable();
+  let runs = []; try { runs = await listRuns(); } catch { runs = []; }
+  const opts2 = (live ? [[LIVE_RUN, "● Live (simulation)"]] : []).concat(runs.map(r => [r.name, r.name]));
+  $("run").replaceChildren(...opts2.map(([v, l]) => new Option(l, v)));
+  if (opts2.some(o => o[0] === cur)) $("run").value = cur;
+  return { live, runs };
+}
+
 function readHash() { return Object.fromEntries(new URLSearchParams(location.hash.slice(1))); }
 function writeHash() {
   if (!S.ep) return;
-  const h = new URLSearchParams({ run: S.ep.name, t: String(Math.round(S.t)) });
+  const h = new URLSearchParams({ run: L.on ? "live" : S.ep.name, t: String(Math.round(S.t)) });
   if (S.sel >= 0) h.set("sat", S.ep.sats[S.sel].name);
   if (view.kind === "3d") h.set("view", "3d");
   history.replaceState(null, "", "#" + h.toString());
@@ -159,17 +236,16 @@ async function boot() {
     assets.coast = j; $("basemap-note").hidden = !!j; touch();
   }).catch(() => { $("basemap-note").hidden = false; });
 
-  let runs = [];
-  try { runs = await listRuns(); } catch (e) { /* no /runs/ listing */ }
-  if (!runs.length) {
+  const { live, runs } = await refreshRuns();
+  if (!live) setInterval(async () => { if (!L.on && !$("run").querySelector(`option[value="${LIVE_RUN}"]`) && (await liveAvailable())) refreshRuns(); }, 5000);
+  if (!runs.length && !live) {
     $("msg").hidden = false;
-    $("msg").textContent = "No episode logs in runs/. Generate one with: uv run python scripts/run_episode.py --config configs/scenarios/walker_4sat.yaml";
+    $("msg").textContent = "No episode logs in runs/ and no live server. Generate a log with: uv run python scripts/run_episode.py --config configs/scenarios/walker_4sat.yaml — or start the live server: docker compose up -d live";
     return;
   }
-  $("run").replaceChildren(...runs.map(r => new Option(r.name, r.name)));
   const want = readHash();
   if (want.t) S.t = +want.t || 0;
-  const first = runs.some(r => r.name === want.run) ? want.run : runs[0].name;
+  const first = want.run === "live" && live ? LIVE_RUN : runs.some(r => r.name === want.run) ? want.run : runs.length ? runs[0].name : LIVE_RUN;
   $("run").value = first;
   await openRun(first);
   if (want.sat && S.ep && S.ep.satIndex.has(want.sat)) { S.sel = S.ep.satIndex.get(want.sat); touch(); }
@@ -181,15 +257,20 @@ $("run").addEventListener("change", e => { S.t = 0; openRun(e.target.value); });
 $("zoom-in").addEventListener("click", () => { view.zoomAt(1.5, view.W / 2, view.H / 2); touch(); });
 $("zoom-out").addEventListener("click", () => { view.zoomAt(1 / 1.5, view.W / 2, view.H / 2); touch(); });
 $("zoom-reset").addEventListener("click", () => { layers.set("follow", false); view.reset(); touch(); });
+$("export-map").addEventListener("click", () => { if (!S.ep) return; frame(performance.now(), true); exportMap(view, S.ep, S.t); });
+document.querySelector("#charts .export-charts").addEventListener("click", () => S.ep && exportCharts(charts, S.ep, S.t));
+$("help-btn").addEventListener("click", () => $("help-dlg").showModal());
 addEventListener("keydown", e => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName) && e.target.type !== "range") return;
   if (!S.ep) return;
   const step = e.shiftKey ? (S.ep.period || 600) : (S.ep.meta.state_dt_s || 30);
-  if (e.code === "Space") { e.preventDefault(); $("tl-play").click(); }
-  else if (e.code === "ArrowRight") { e.preventDefault(); S.t = Math.min(S.ep.duration, S.t + step); setPlaying(false); }
-  else if (e.code === "ArrowLeft") { e.preventDefault(); S.t = Math.max(0, S.t - step); setPlaying(false); }
+  if (e.code === "Space") { e.preventDefault(); if (L.on) $("lv-pause").click(); else $("tl-play").click(); }
+  else if (e.code === "ArrowRight") { e.preventDefault(); seekTo(S.t + step); }
+  else if (e.code === "ArrowLeft") { e.preventDefault(); seekTo(S.t - step); }
+  else if ((e.key === "l" || e.key === "L") && L.on) { L.follow = true; updateLiveBar(); touch(); }
   else if (e.key === "f" || e.key === "F") { if (S.sel < 0) S.sel = 0; layers.set("follow", !opts.follow); }
   else if (e.key === "Escape") { layers.set("follow", false); S.sel = -1; touch(); }
+  else if (e.key === "?") $("help-dlg").showModal();
   else if (e.key === "2") setView("2d");
   else if (e.key === "3") setView("3d");
 });
@@ -197,9 +278,15 @@ addEventListener("keydown", e => {
 // ---------------------------------------------------------------- render loop
 const LAYERS = [background, graticule, coverage, tracks, footprints, targets, stations, links, satellites, labels];
 let last = performance.now(), lastHash = 0;
-function frame(now) {
-  const dt = (now - last) / 1000; last = now;
-  if (S.playing && S.ep) {
+function frame(now, once = false) {                     // once: synchronous redraw (PNG export)
+  if (once) { dirty = true; }
+  const dt = once ? 0 : (now - last) / 1000; if (!once) last = now;
+  if (L.on && L.follow && S.ep && L.status) {          // live: the cursor follows the incoming data
+    const sp = L.status.speed, target = S.ep.tEnd;
+    const next = sp === "max" || L.status.paused ? target : Math.min(target, S.t + dt * sp);
+    const t2 = target - next > 600 ? target : next;      // too far behind (e.g. after a pause): jump
+    if (t2 !== S.t) { S.t = t2; dirty = true; }
+  } else if (S.playing && S.ep) {
     S.t += dt * timeline.speed;
     if (S.t >= S.ep.duration) { S.t = S.ep.duration; S.playing = false; }
     dirty = true;
@@ -211,6 +298,7 @@ function frame(now) {
     if (follow && cache.state[S.sel]) { const zf = view.followZoom ?? 3; if (view.cam.z < zf) view.cam.z = zf; view.centerOn(cache.state[S.sel].lon, cache.state[S.sel].lat); }
     view.draw(LAYERS, { ep: S.ep, t: S.t, opts, sel: S.sel, follow, assets, cache });
     timeline.update(S.t, S.playing);
+    if (L.on) timeline.drawMarks();
     if (dock.open && dock.pane === "log") log.render(S.t, !S.playing);
     charts.update(S.t, S.sel, dock.open && dock.pane === "charts");
     const hit = view.hits.find(h => h.k === S.sel && h.x >= 0 && h.x <= view.W);
@@ -218,7 +306,7 @@ function frame(now) {
     else card.hide();
     if (now - lastHash > 500) { writeHash(); lastHash = now; }
   }
-  requestAnimationFrame(frame);
+  if (!once) requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 boot();

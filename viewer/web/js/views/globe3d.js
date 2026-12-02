@@ -85,7 +85,7 @@ export class Globe3D extends BaseView {
   get R() { return 0.45 * Math.min(this.W, this.H) * this.cam.z; }
 
   _initGL() {
-    const gl = this.glCanvas.getContext("webgl", { antialias: true, premultipliedAlpha: false });
+    const gl = this.glCanvas.getContext("webgl", { antialias: true, premultipliedAlpha: false, preserveDrawingBuffer: true });   // kept for PNG export
     if (!gl) return;
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
     const prog = gl.createProgram();

@@ -118,4 +118,29 @@ dt { color: var(--muted); } dd { margin: 0; text-align: right; overflow-wrap: an
 .lg-list .kind { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 .lg-list .kind.acquired { color: #0ca30c; } .lg-list .kind.missed { color: #d03b3b; } .lg-list .kind.downlink { color: var(--accent); }
 
+/* live controls */
+.live-bar { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.live-dot.on { background: #d03b3b; border-color: #d03b3b; color: var(--text); font-weight: 700; }
+#lv-info { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.help-btn { width: 26px; padding: 2px 0; }
+#live-bar:not([hidden]) ~ .help-btn, .help-btn { margin-left: 0; }
+.keys { grid-template-columns: 16ch 1fr; gap: 6px 14px; }
+.keys dd { text-align: left; color: var(--text-2); }
+.charts-tools { display: flex; align-items: center; gap: 10px; }
+
+/* scenario dialog */
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--accent); padding: 0; width: min(760px, 92vw); }
+dialog::backdrop { background: rgba(10, 0, 8, 0.7); }
+.dlg { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.dlg .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.dlg .row.end { justify-content: flex-end; }
+.dlg .field.col { flex-direction: column; align-items: stretch; }
+.dlg input, .dlg textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); padding: 3px 8px; }
+.dlg input[type=number] { width: 10ch; }
+.dlg textarea { min-height: 18em; resize: vertical; white-space: pre; tab-size: 2; }
+#sd-syntax[data-kind=ok] { color: var(--text-2); } #sd-syntax[data-kind=bad] { color: #d03b3b; }
+.errors { margin: 0; padding: 8px 12px 8px 28px; border: 1px solid #d03b3b; color: var(--text); background: color-mix(in srgb, #d03b3b 12%, var(--bg)); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+
 @media (max-width: 900px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } aside { max-height: 35vh; } #stage { border-right: 0; border-bottom: 1px solid var(--line); } }

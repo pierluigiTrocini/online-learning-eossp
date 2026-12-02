@@ -16,6 +16,19 @@
     <button id="view-3d" aria-pressed="false">3D</button>
   </div>
   <span id="status" class="muted" role="status"></span>
+  <button id="help-btn" class="help-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+  <div id="live-bar" class="live-bar" hidden>
+    <button id="lv-pause" title="Pause or resume the simulation">Pause sim</button>
+    <label class="field">Sim speed
+      <select id="lv-speed" aria-label="Simulation speed (simulated seconds per real second)">
+        <option value="1">1×</option><option value="10">10×</option><option value="60">60×</option>
+        <option value="300">300×</option><option value="1000">1000×</option><option value="max">max</option>
+      </select>
+    </label>
+    <button id="lv-follow" class="live-dot" title="Follow the latest simulated instant">● LIVE</button>
+    <button id="lv-scenario" title="Change scenario, seed or policy">Scenario…</button>
+    <span id="lv-info" class="muted small"></span>
+  </div>
 </header>
 
 <main>
@@ -26,6 +39,7 @@
       <button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
       <button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
       <button id="zoom-reset" title="Whole world" aria-label="Whole world">⌂</button>
+      <button id="export-map" title="Export the map as PNG (with caption)" aria-label="Export map as PNG">⤓</button>
     </div>
     <div id="coord" class="coord muted"></div>
   </section>
@@ -67,6 +81,48 @@
   <span id="tl-clock" class="num"></span>
   <span id="tl-utc" class="num muted"></span>
 </footer>
+
+<dialog id="scenario-dlg" aria-labelledby="sd-title">
+  <form method="dialog" class="dlg">
+    <h2 id="sd-title">Live scenario</h2>
+    <div class="row">
+      <label class="field">Preset <select id="sd-preset" aria-label="Scenario preset"></select></label>
+      <button type="button" id="sd-load">Load preset</button>
+    </div>
+    <div class="row">
+      <label class="field">Seed <input id="sd-seed" type="number" min="0" step="1"></label>
+      <label class="field">Policy <select id="sd-policy"><option value="greedy">greedy</option><option value="random">random</option></select></label>
+      <button type="button" id="sd-restart">Restart episode</button>
+    </div>
+    <label class="field col">Configuration (JSON, validated by the server on Apply)
+      <textarea id="sd-json" spellcheck="false" rows="18"></textarea>
+    </label>
+    <p id="sd-syntax" class="small" role="status"></p>
+    <ul id="sd-errors" class="errors" role="alert" hidden></ul>
+    <div class="row end">
+      <button type="button" id="sd-apply" class="primary">Apply</button>
+      <button value="cancel">Close</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="help-dlg" aria-labelledby="help-title">
+  <form method="dialog" class="dlg">
+    <h2 id="help-title">Keyboard shortcuts</h2>
+    <dl class="keys">
+      <dt>Space</dt><dd>play / pause (replay) · pause / resume the simulation (live)</dd>
+      <dt>← →</dt><dd>step one sample (Shift: one round Π)</dd>
+      <dt>F</dt><dd>follow the selected satellite</dd>
+      <dt>Esc</dt><dd>stop following, clear the selection</dd>
+      <dt>2 / 3</dt><dd>2D map / 3D globe</dd>
+      <dt>L</dt><dd>live: back to the latest instant</dd>
+      <dt>Ctrl/⌘ + scroll</dt><dd>zoom the map (plain scroll never zooms)</dd>
+      <dt>Click</dt><dd>satellite: select and follow · event or chart: go to that instant</dd>
+      <dt>?</dt><dd>this help</dd>
+    </dl>
+    <div class="row end"><button value="close" class="primary">Close</button></div>
+  </form>
+</dialog>
 
 <script src="vendor/uplot/uPlot.iife.min.js"></script>
 <script type="module" src="js/main.js"></script>

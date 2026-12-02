@@ -19,7 +19,8 @@ export class Charts {
   constructor(root, onSeek) {
     this.root = root; this.onSeek = onSeek; this.ep = null; this.key = ""; this.t = 0; this.sel = -1; this.plots = [];
     root.innerHTML = `<div class="charts-grid">${MEASURES.map(m => `<figure class="chart" data-key="${m.key}"><figcaption>${m.title}</figcaption><div class="plot"></div></figure>`).join("")}</div>
-      <p class="muted small charts-note">Shaded: eclipse of the selected satellite · vertical rules: round boundaries · click a chart to go to that instant.</p>`;
+      <div class="charts-tools"><p class="muted small charts-note">Shaded: eclipse of the selected satellite · vertical rules: round boundaries · click a chart to go to that instant.</p>
+      <button class="export-charts" title="Export the charts as PNG (with caption)">Export PNG</button></div>`;
     new ResizeObserver(() => this.resize()).observe(root);
   }
 
@@ -113,7 +114,14 @@ export class Charts {
   /** Called every frame; cheap unless data or selection changed. */
   update(t, sel, visible) {
     if (!this.ep || !visible) { this.t = t; this.sel = sel; return; }
-    if (this.key !== `${this.ep.version}`) { this.key = `${this.ep.version}`; this.sel = sel; this.t = t; this._build(); return; }
+    if (this.key !== `${this.ep.version}`) {           // new data: rebuild, or refresh at most twice a second (live)
+      const now = performance.now();
+      if (!this.plots.length || this.builtFor !== this.ep) { this.builtFor = this.ep; this.key = `${this.ep.version}`; this.sel = sel; this.t = t; this.lastData = now; this._build(); return; }
+      if (now - (this.lastData || 0) > 500) {
+        this.key = `${this.ep.version}`; this.lastData = now;
+        MEASURES.forEach((m, i) => this.plots[i].setData(this._data(m.key)));
+      }
+    }
     const selChanged = sel !== this.sel;
     if (!selChanged && Math.abs(t - this.t) < 1e-6) return;
     this.t = t; this.sel = sel;
