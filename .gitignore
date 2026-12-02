@@ -8,6 +8,7 @@ __pycache__/
 # Episode logs and outputs
 runs/
 outputs/
+implementazione/
 
 # OS / editors
 .DS_Store

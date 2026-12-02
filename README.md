@@ -1,0 +1,111 @@
+# Online Learning for Earth Observation Scheduling
+
+Online learning for scheduling constellations of agile Earth Observation satellites (AEOS), built on the BSK-RL simulator.
+
+## Context
+
+Agile Earth Observation satellites can slew to point at targets off their ground track, so each orbit gives many possible observation plans. Planning is hard because the environment changes over time: cloud cover, orbital dynamics, shifting request priorities and resource degradation all move the best action. That makes the problem a good fit for **online learning**, where a policy improves from the feedback it receives instead of relying on a fixed model.
+
+The project produces two things:
+
+1. **A standard formulation** of the problem, adapted from the AEOSSP survey by Wang et al. (2020), so that several online learning algorithms can be applied to it. Its main points:
+   - one round is one orbit;
+   - the action of a round is a combinatorial plan: one path per satellite on the DAG of compatible tasks, under memory and energy budgets;
+   - arms are classes of targets (lat/lon cells) with context (off-nadir angle);
+   - feedback is semi-bandit and delayed, because image quality is assessed on the ground after downlink;
+   - regret is measured against the policy that knows the true parameters (π*).
+2. **A framework** to implement, test and compare those algorithms on reproducible scenarios.
+
+**Current status:** the simulator layer and the web viewer are working. The problem adaptation, the abstract environment, the combinatorial oracle, the learners and the regret benchmarks are still to be built.
+
+## Architecture
+
+The design has two layers:
+
+- **Abstract layer**: where the learning algorithms run. It follows the formulation and does not depend on BSK-RL *(to be built)*.
+- **Physical layer**: [BSK-RL](https://github.com/AVSLab/bsk_rl) on top of Basilisk, used as the physical simulator and as the validator of the abstract layer.
+
+A bridge will extract abstract instances (tasks, transition times, consumption) from BSK-RL scenarios. Only the bridge will know both layers.
+
+```
+Progetto/
+├── src/eosol/
+│   ├── config/        # scenario YAML loading and validation (pydantic)
+│   ├── sim/           # BSK-RL environment: orbits, satellites, target cells, episode loop
+│   ├── policies/      # demo policies (greedy, random)
+│   ├── logging/       # event sink and JSON Lines episode logs
+│   ├── live/          # live server (Server-Sent Events, standard library only)
+│   ├── seeding.py     # SeedManager: independent random streams derived from one seed
+│   └── geometry.py
+├── configs/scenarios/ # minimal_1sat.yaml, walker_4sat.yaml
+├── scripts/           # run_episode.py, check_episode.py, build_basemap.py
+├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
+├── external/bsk_rl/   # BSK-RL git submodule, pinned at tag v1.3.12 (not modified)
+├── runs/              # episode logs
+├── tests/             # pytest suite
+└── implementazione/   # design notes
+```
+
+**Data flow:** scenario YAML → `load_config` → `build_env` (BSK-RL `ConstellationTasking`) → policy → `EventSink` → JSON Lines log in `runs/` → viewer in replay mode. In live mode the same events are streamed over SSE straight to the viewer.
+
+**Reproducibility:** all randomness comes from a master seed split into independent streams (clouds, priorities, noise, policy), with no global random state. Two algorithms run on the same seed see the same realization of the environment.
+
+## Installation and quick start
+
+**Requirements:** Docker with Compose (recommended), or [uv](https://docs.astral.sh/uv/) with Python 3.12. Dependency versions are pinned in `uv.lock` (Basilisk `bsk` 2.12.2, BSK-RL 1.3.12).
+
+```bash
+git submodule update --init
+```
+
+### With Docker
+
+No image build is needed: the official uv image mounts the project and installs the locked dependencies into a named volume on first run.
+
+```bash
+docker compose run --rm sim
+```
+
+```bash
+docker compose run --rm sim uv run --no-sync python scripts/run_episode.py --config configs/scenarios/walker_4sat.yaml
+```
+
+```bash
+docker compose up -d viewer
+```
+
+The viewer opens at http://localhost:8080 and replays the logs in `runs/`.
+
+```bash
+LIVE_CONFIG=configs/scenarios/minimal_1sat.yaml LIVE_ARGS="--speed max" docker compose up -d live
+```
+
+The live server listens on port 8081. The viewer can follow it, and every live episode is also logged to `runs/live/`.
+
+### Local (uv)
+
+```bash
+uv sync
+```
+
+```bash
+uv run pytest -q
+```
+
+```bash
+uv run python scripts/run_episode.py --config configs/scenarios/walker_4sat.yaml --seed 0 --policy greedy
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--config` | scenario YAML (required) |
+| `--seed` | master seed (default: the one in the config) |
+| `--policy` | `greedy` or `random` (default `greedy`) |
+| `--rounds` | override the number of rounds (orbits) |
+| `--out` | output folder (default `runs/<name>-s<seed>-<policy>`) |
+
+Each run folder holds `meta.json`, `summary.json`, `timing.json` and JSON Lines files for actions, acquisitions, outcomes, downlinks, states, targets and visibility windows.
+
+## Third-party components
+
+BSK-RL (MIT), Basilisk (ISC), Natural Earth coastlines (public domain) and uPlot (MIT). Details are in [NOTICE](NOTICE).
