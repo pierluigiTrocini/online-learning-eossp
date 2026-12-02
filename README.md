@@ -42,8 +42,7 @@ Progetto/
 ├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
 ├── external/bsk_rl/   # BSK-RL git submodule, pinned at tag v1.3.12 (not modified)
 ├── runs/              # episode logs
-├── tests/             # pytest suite
-└── implementazione/   # design notes
+└── tests/             # pytest suite
 ```
 
 **Data flow:** scenario YAML → `load_config` → `build_env` (BSK-RL `ConstellationTasking`) → policy → `EventSink` → JSON Lines log in `runs/` → viewer in replay mode. In live mode the same events are streamed over SSE straight to the viewer.
