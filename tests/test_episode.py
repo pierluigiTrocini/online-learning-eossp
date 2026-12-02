@@ -64,7 +64,7 @@ def test_master_seed_changes_targets():
 def test_log_readable_and_sane(greedy_log):
     log = read_log(greedy_log)
     cfg = _cfg()
-    assert log["meta"]["log_schema_version"] == 0
+    assert log["meta"]["log_schema_version"] == 1
     assert log["meta"]["versions"]["bsk_rl"] == "1.3.12"
     assert log["acquisitions"], "greedy should image something in one orbit"
     # no acquisition beyond the maximum off-nadir angle (small tolerance for pointing error)
@@ -94,3 +94,62 @@ def test_downlinks_only_with_station_in_view(tmp_path):
         for prev, cur in zip(rows, rows[1:]):
             if cur["storage"] < prev["storage"] - 1e-9:
                 assert any(t0 <= prev["t"] and cur["t"] <= t1 for t0, t1 in windows.get(sat, [])), (sat, prev["t"])
+
+
+# ---------------------------------------------------------------- log schema v1 (plan 02, §5)
+
+@pytest.fixture(scope="module")
+def walker_log(tmp_path_factory):
+    out = tmp_path_factory.mktemp("runs") / "w4"
+    run_episode(_cfg("walker_4sat", rounds=3), LogSink(out), policy_name="greedy")
+    return read_log(out)
+
+
+def _last_windows(log):
+    """Windows keyed by (sat, type, object, t0), keeping the last emitted t1."""
+    return {(w["sat"], w["type"], w["object"], w["t0"]): w["t1"] for w in log["windows"]}
+
+
+def test_v1_meta_and_states(walker_log):
+    m = walker_log["meta"]
+    assert m["log_schema_version"] == 1
+    for key in ("epoch_utc", "earth_radius_m", "state_dt_s", "max_off_nadir_deg", "gs_min_elev_deg"):
+        assert key in m
+    assert all(0 < s["image_min_elev_deg"] < 90 for s in m["satellites"])
+    assert all(isinstance(s["eclipse"], bool) for s in walker_log["states"])
+    assert any(s["eclipse"] for s in walker_log["states"]), "walker_4sat has eclipses in 3 orbits"
+
+
+def test_v1_one_outcome_per_image_action(walker_log):
+    image_actions = [a for a in walker_log["actions"] if a["target_id"] is not None]
+    outcomes = walker_log["outcomes"]
+    assert len(outcomes) == len(image_actions)
+    assert {(o["sat"], o["t_start"], o["target_id"]) for o in outcomes} == {(a["sat"], a["t"], a["target_id"]) for a in image_actions}
+    for o in outcomes:
+        assert o["t_start"] <= o["t_end"]
+        assert o["result"] in ("done", "missed", "open")
+        assert (o["reason"] is None) == (o["result"] == "done")
+        assert o["reason"] in (None, "window_closed", "storage_full", "satellite_failed", "episode_end")
+
+
+def test_v1_done_outcomes_match_acquisitions(walker_log):
+    acq = {(a["sat"], a["target_id"], a["t"]) for a in walker_log["acquisitions"]}
+    done = [o for o in walker_log["outcomes"] if o["result"] == "done"]
+    assert done
+    assert all((o["sat"], o["target_id"], o["t_end"]) in acq for o in done)
+
+
+def test_v1_acquisitions_and_downlinks_inside_windows(walker_log):
+    win = _last_windows(walker_log)
+    tol = 10.0  # [s] imaging/downlink checks run at the FSW rate, not continuously
+    for a in walker_log["acquisitions"]:
+        assert any(
+            s == a["sat"] and ty == "target" and ob == a["target_id"] and t0 - tol <= a["t"] <= t1 + tol
+            for (s, ty, ob, t0), t1 in win.items()
+        ), a
+    for d in walker_log["downlinks"]:
+        assert any(
+            s == d["sat"] and ty == "ground_station" and ob == d["station"] and t0 - tol <= d["t0"] and d["t1"] <= t1 + tol
+            for (s, ty, ob, t0), t1 in win.items()
+        ), d
+    assert all(t0 < t1 for (_, _, _, t0), t1 in win.items())

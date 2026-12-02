@@ -11,7 +11,12 @@ from typing import Any, Iterable
 
 #: Tables of log schema v0 (implementation plan 01, §3.6).
 TABLES_V0: tuple[str, ...] = ("targets", "states", "actions", "acquisitions", "downlinks")
-LOG_SCHEMA_VERSION = 0
+#: Schema v1 (plan 02, §5) adds explicit action outcomes and access windows, plus the
+#: ``eclipse`` field in ``states`` and drawing parameters in ``meta``. Backward compatible:
+#: every v0 table and field is unchanged.
+TABLES_V1: tuple[str, ...] = TABLES_V0 + ("outcomes", "windows")
+TABLES: tuple[str, ...] = TABLES_V1
+LOG_SCHEMA_VERSION = 1
 
 
 class EventSink:
@@ -51,7 +56,7 @@ class MemorySink(EventSink):
 
     def __init__(self) -> None:
         self.meta: dict[str, Any] | None = None
-        self.tables: dict[str, list[dict[str, Any]]] = {t: [] for t in TABLES_V0}
+        self.tables: dict[str, list[dict[str, Any]]] = {t: [] for t in TABLES}
         self.summary: dict[str, Any] | None = None
 
     def start(self, meta):

@@ -1,11 +1,11 @@
-"""Episode log on disk, schema v0.
+"""Episode log on disk, schema v1 (v0 tables unchanged, plus ``outcomes`` and ``windows``).
 
 Layout of one run folder::
 
     meta.json            resolved config, seeds, package versions, git commit (deterministic)
     timing.json          wall-clock times (excluded from determinism checks)
     summary.json         end-of-episode counters
-    <table>.jsonl        one JSON object per line, tables of TABLES_V0
+    <table>.jsonl        one JSON object per line, tables of TABLES
 
 JSON Lines for now; the reader API (:func:`read_log`) stays the same if Parquet is added.
 """
@@ -17,7 +17,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from eosol.logging.events import LOG_SCHEMA_VERSION, TABLES_V0, EventSink
+from eosol.logging.events import LOG_SCHEMA_VERSION, TABLES, EventSink
 
 
 def _dump(obj: Any) -> str:
@@ -37,7 +37,7 @@ class LogSink(EventSink):
         self.run_dir.mkdir(parents=True)
         meta = {"log_schema_version": LOG_SCHEMA_VERSION, **meta}
         (self.run_dir / "meta.json").write_text(json.dumps(meta, sort_keys=True, indent=2), encoding="utf-8")
-        for t in TABLES_V0:
+        for t in TABLES:
             self._files[t] = (self.run_dir / f"{t}.jsonl").open("w", encoding="utf-8")
 
     def emit(self, table, row):

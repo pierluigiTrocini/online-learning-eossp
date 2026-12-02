@@ -10,7 +10,7 @@ from typing import Protocol
 
 import numpy as np
 
-from eosol.sim.satellites import ACTION_CHARGE, ACTION_DOWNLINK, ACTION_IMAGE_OFFSET
+from eosol.sim.satellites import ACTION_CHARGE, ACTION_DOWNLINK, ACTION_IMAGE_OFFSET, opportunity_object_id
 
 
 class DemoPolicy(Protocol):
@@ -23,7 +23,7 @@ def ground_station_visible(satellite, sim_time: float) -> str | None:
     """Name of a ground station currently in view, or ``None``."""
     for opp in satellite.upcoming_opportunities:
         if opp["type"] == "ground_station" and opp["window"][0] <= sim_time <= opp["window"][1]:
-            return str(opp["object"]).removeprefix("GroundStation")  # BSK-RL ModelTag = "GroundStation" + name
+            return opportunity_object_id(opp)
     return None
 
 

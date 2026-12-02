@@ -50,3 +50,18 @@ def make_satellite_class(n_ahead_image: int) -> type[sats.ImagingSatellite]:
         ]
 
     return EOSatellite
+
+
+def opportunity_object_id(opportunity: dict) -> str:
+    """Stable id of the object of a BSK-RL opportunity: target id or ground-station name."""
+    obj = opportunity["object"]
+    if opportunity["type"] == "ground_station":
+        return str(obj).removeprefix("GroundStation")  # BSK-RL ModelTag = "GroundStation" + name
+    return obj.name
+
+
+def in_eclipse(satellite) -> bool:
+    """True when the satellite is in Earth's shadow (Basilisk shadow factor < 0.5)."""
+    d = satellite.dynamics
+    msg = d.world.eclipseObject.eclipseOutMsgs[d.eclipse_index].read()
+    return bool(msg.shadowFactor < 0.5)
