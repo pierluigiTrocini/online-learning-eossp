@@ -37,14 +37,14 @@ export class BaseView {
         return;
       }
       e.preventDefault();
-      const [x, y] = pos(e); this.zoomAt(Math.exp(-e.deltaY * 0.01), x, y); this.onChange();
+      const [x, y] = pos(e); this.zoomAt(Math.exp(-e.deltaY * 0.01), x, y); this.onChange("zoom");
     }, { passive: false });
     cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, s: this.snap(), moved: false }; });
     cv.addEventListener("pointermove", e => {
       const [x, y] = pos(e);
       if (drag) {
         if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) drag.moved = true;
-        if (drag.moved) { cv.style.cursor = "grabbing"; this.panTo(drag.s, e.clientX - drag.x, e.clientY - drag.y); this.onChange(); }
+        if (drag.moved) { cv.style.cursor = "grabbing"; this.panTo(drag.s, e.clientX - drag.x, e.clientY - drag.y); this.onChange("pan"); }
       } else cv.style.cursor = this.hitSat(x, y) >= 0 ? "pointer" : "grab";
       this.pointer = this.coordAt(x, y); this.onChange("pointer");
     });
@@ -54,6 +54,6 @@ export class BaseView {
       drag = null;
     });
     cv.addEventListener("pointerleave", () => { this.pointer = null; this.onChange("pointer"); });
-    cv.addEventListener("dblclick", () => { this.reset(); this.onChange(); });
+    cv.addEventListener("dblclick", () => { this.reset(); this.onChange("pan"); });
   }
 }

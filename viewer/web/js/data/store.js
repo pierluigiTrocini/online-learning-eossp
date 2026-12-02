@@ -68,6 +68,12 @@ export class Episode {
     this.firstAcq = new Map();                        // target_id -> first acquisition time (any satellite)
     this.acquisitions = []; this.actions = []; this.downlinks = []; this.outcomes = [];
     this.windows = new Map();                         // "sat|type|object|t0" -> row (last t1 wins)
+    // per-satellite indices (rows arrive in time order, so plain pushes keep them sorted)
+    this.actionsBy = this.sats.map(() => []);         // action rows of satellite k
+    this.actionTimesBy = this.sats.map(() => []);     // their times (for binary search)
+    this.downlinksBy = this.sats.map(() => []);       // downlink rows of satellite k
+    this.outcomeOf = new Map();                       // "sat|t_start" -> outcome row of that Image action
+    this.stationWindowsBy = this.sats.map(() => []);  // ground-station windows of satellite k
     this.tEnd = 0;                                    // latest simulated time seen
     this.summary = null;
     this.version = 0;                                 // bumps on every change (for caches)
@@ -87,10 +93,25 @@ export class Episode {
         this.acquisitions.push(r);
         if (!this.firstAcq.has(r.target_id) || r.t < this.firstAcq.get(r.target_id)) this.firstAcq.set(r.target_id, r.t);
         break;
-      case "actions": this.actions.push(r); break;
-      case "downlinks": this.downlinks.push(r); break;
-      case "outcomes": this.outcomes.push(r); break;
-      case "windows": this.windows.set(`${r.sat}|${r.type}|${r.object}|${r.t0}`, r); break;
+      case "actions": {
+        this.actions.push(r);
+        const k = this.satIndex.get(r.sat); if (k !== undefined) { this.actionsBy[k].push(r); this.actionTimesBy[k].push(r.t); }
+        break;
+      }
+      case "downlinks": {
+        this.downlinks.push(r);
+        const k = this.satIndex.get(r.sat); if (k !== undefined) this.downlinksBy[k].push(r);
+        break;
+      }
+      case "outcomes": this.outcomes.push(r); this.outcomeOf.set(`${r.sat}|${r.t_start}`, r); break;
+      case "windows": {                              // a window extended later keeps its identity
+        const key = `${r.sat}|${r.type}|${r.object}|${r.t0}`, prev = this.windows.get(key);
+        if (prev) { Object.assign(prev, r); break; }
+        this.windows.set(key, r);
+        const k = this.satIndex.get(r.sat);
+        if (r.type === "ground_station" && k !== undefined) this.stationWindowsBy[k].push(r);
+        break;
+      }
       default: return;                                // unknown table (newer schema): ignored
     }
     this.version++;

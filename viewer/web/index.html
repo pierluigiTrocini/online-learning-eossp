@@ -33,15 +33,14 @@
     <h2>Episode</h2>
     <dl id="episode"></dl>
     <h2>Layers</h2>
-    <div class="layers">
-      <label><input type="checkbox" id="ly-tracks" checked> Ground tracks</label>
-      <label><input type="checkbox" id="ly-targets" checked> Targets</label>
-    </div>
+    <div id="layers" class="layers"></div>
     <h2>Legend</h2>
     <ul id="legend" class="legend"></ul>
     <p id="basemap-note" class="muted small" hidden>Coastlines not installed: run <code>scripts/build_basemap.py</code>.</p>
   </aside>
 </main>
+
+<section id="log" class="dock" aria-label="Event log"></section>
 
 <footer class="bar timeline">
   <button id="tl-play" aria-pressed="false">Play</button>

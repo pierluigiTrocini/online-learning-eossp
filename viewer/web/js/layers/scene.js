@@ -44,7 +44,8 @@ export function targets(c, P, { ep, t, opts, view }) {
 }
 
 /** Ground stations: triangle + name. */
-export function stations(c, P, { ep, view }) {
+export function stations(c, P, { ep, view, opts }) {
+  if (!opts.stations) return;
   c.font = `11px ${MONO}`; c.textBaseline = "middle";
   for (const g of ep.stations) {
     const [x, y] = P(g.lon_deg, g.lat_deg);
@@ -61,15 +62,15 @@ function label(c, text, x, y, color) {
 }
 
 /** Satellites: marker with a surface ring, direct name label; selected one gets a frame. */
-export function satellites(c, P, { ep, t, view, sel }) {
+export function satellites(c, P, { ep, view, sel, follow, cache }) {
   c.font = `11px ${MONO}`; c.textBaseline = "middle";
   ep.tracks.forEach((tr, k) => {
-    const s = tr.at(t); if (!s) return;
+    const s = cache.state[k]; if (!s) return;
     const [x, y] = P(s.lon, s.lat); if (x < -20 || x > view.W + 20) return;
     const col = satColor(k);
     c.fillStyle = "#1F0318"; c.fillRect(x - 6, y - 6, 12, 12);   // 2px surface ring
     c.fillStyle = col; c.fillRect(x - 4, y - 4, 8, 8);
-    if (k === sel) { c.strokeStyle = INK.primary; c.lineWidth = 1.5; c.strokeRect(x - 9.5, y - 9.5, 19, 19); }
+    if (k === sel) { c.strokeStyle = INK.primary; c.lineWidth = 1.5; c.strokeRect(x - 9.5, y - 9.5, 19, 19); if (follow) c.strokeRect(x - 13.5, y - 13.5, 27, 27); }
     label(c, tr.name, x + 12, y - 9, INK.primary);
     view.hits.push({ x, y, k });
   });

@@ -17,3 +17,6 @@ export function rgba(hex, a) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 }
+
+/** Status colours (reserved, always shown with an icon and a text label). */
+export const STATUS = { good: "#0ca30c", critical: "#d03b3b", warning: "#fab219" };

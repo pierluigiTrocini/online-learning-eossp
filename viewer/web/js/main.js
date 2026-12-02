@@ -1,29 +1,61 @@
-// eosol viewer — entry point: replay of episode logs served under /runs/ (step 4 of plan 02).
+// eosol viewer — entry point: replay of episode logs served under /runs/ (plan 02, steps 4–5).
 // State lives in `S`; the canvas is redrawn only when something changed (`dirty`).
 
 import { listRuns, loadRun } from "./data/replay.js";
+import { coverage, footprints, frameCache, labels, links } from "./layers/activity.js";
 import { background, graticule } from "./layers/base.js";
 import { satellites, stations, targets, tracks } from "./layers/scene.js";
 import { satColor } from "./theme.js";
+import { EventLog, bindLogKeyboard } from "./ui/log.js";
+import { LayersPanel } from "./ui/layers.js";
+import { SatCard } from "./ui/satcard.js";
 import { Timeline, fmtT } from "./ui/timeline.js";
 import { Map2D } from "./views/map2d.js";
 
 const $ = id => document.getElementById(id);
-const S = { ep: null, t: 0, playing: false, sel: -1, opts: { tracks: true, targets: true } };
+const S = { ep: null, t: 0, playing: false, sel: -1 };
 const assets = { coast: null };
 let dirty = true;
 const touch = () => { dirty = true; };
 
+const layers = new LayersPanel($("layers"), (opts, id) => {
+  if (id === "follow" && opts.follow && S.sel < 0 && S.ep) S.sel = 0;   // following needs a satellite
+  if (id === "follow" && opts.follow) card.offset = null;
+  touch();
+});
+const opts = layers.opts;
+
 const view = new Map2D($("map"), {
-  onPick: k => { S.sel = k === S.sel ? -1 : k; touch(); },
-  onChange: what => { if (what === "pointer") showCoord(); else touch(); },
+  onPick: k => {
+    if (k < 0) return;
+    if (k === S.sel && opts.follow) layers.set("follow", false);    // second click: stop following
+    else { S.sel = k; card.offset = null; layers.set("follow", true); }
+    touch();
+  },
+  onChange: what => {
+    if (what === "pointer") return showCoord();
+    if (what === "pan" && opts.follow) layers.set("follow", false);   // dragging the map ends following; zoom keeps it
+    touch();
+  },
 });
 new ResizeObserver(() => { view.resize(); touch(); }).observe($("stage"));
+
+const card = new SatCard($("stage"), () => layers.set("card", false));
 
 const timeline = new Timeline(document.querySelector(".timeline"), {
   onSeek: t => { S.t = t; setPlaying(false); touch(); },
   onPlay: () => { if (!S.playing && S.ep && S.t >= S.ep.duration - 1) S.t = 0; setPlaying(!S.playing); },
 });
+
+/** Clicking an event brings the whole view back to that instant (time, satellite, follow). */
+function seekEvent(e) {
+  if (!e) return;
+  S.t = e.t; setPlaying(false);
+  if (e.k >= 0) { S.sel = e.k; card.offset = null; layers.set("follow", true); }
+  touch();
+}
+const log = new EventLog($("log"), seekEvent);
+bindLogKeyboard($("log"), seekEvent, () => log.events);
 
 function setPlaying(p) { S.playing = p; touch(); }
 
@@ -40,7 +72,7 @@ function fillEpisode(ep) {
     ["Satellites", ep.sats.length], ["Targets", ep.targets.length],
     ["Round Π", ep.period ? `${(ep.period / 60).toFixed(1)} min` : "–"],
     ["Rounds T", sc.horizon?.n_rounds ?? "–"],
-    ["Acquired", `${ep.firstAcq.size} unique / ${ep.acquisitions.length}`],
+    ["Acquired (episode)", `${ep.firstAcq.size} unique / ${ep.acquisitions.length}`],
     ["Log schema", `v${ep.schema}`],
   ];
   $("episode").replaceChildren(...rows.flatMap(([k, v]) => {
@@ -54,6 +86,9 @@ function fillEpisode(ep) {
     li('<span class="sw filled"></span>', "target acquired"),
     li('<span class="sw tri"></span>', "ground station"),
     li('<span class="sw" style="border-top:2px solid #d9cfc9;height:0"></span>', "track: last round Π (solid), next Π/2 (dashed)"),
+    li('<span class="sw" style="border:1px solid #d9cfc9;border-radius:50%!important"></span>', `field of regard (off-nadir ≤ ${m.max_off_nadir_deg ?? "?"}°)`),
+    li('<span class="sw" style="border:1px dashed #d9cfc9;border-radius:50%!important"></span>', `station coverage (elevation ≥ ${m.gs_min_elev_deg ?? "?"}°)`),
+    li('<span class="sw" style="color:#0ca30c">✔</span>', "acquired / ✖ missed (label shows the reason)"),
   );
 }
 
@@ -62,8 +97,8 @@ async function openRun(name) {
   $("msg").hidden = true; $("status").textContent = `loading ${name}…`;
   try {
     const ep = await loadRun(name);
-    S.ep = ep; S.t = Math.min(S.t, ep.duration); S.sel = -1; setPlaying(false);
-    timeline.setEpisode(ep); fillEpisode(ep);
+    S.ep = ep; S.t = Math.min(S.t, ep.duration); S.sel = -1; layers.set("follow", false); setPlaying(false);
+    timeline.setEpisode(ep); log.setEpisode(ep); fillEpisode(ep);
     $("status").textContent = "";
     writeHash();
   } catch (e) {
@@ -76,6 +111,7 @@ function readHash() { return Object.fromEntries(new URLSearchParams(location.has
 function writeHash() {
   if (!S.ep) return;
   const h = new URLSearchParams({ run: S.ep.name, t: String(Math.round(S.t)) });
+  if (S.sel >= 0) h.set("sat", S.ep.sats[S.sel].name);
   history.replaceState(null, "", "#" + h.toString());
 }
 
@@ -97,15 +133,14 @@ async function boot() {
   const first = runs.some(r => r.name === want.run) ? want.run : runs[0].name;
   $("run").value = first;
   await openRun(first);
+  if (want.sat && S.ep && S.ep.satIndex.has(want.sat)) { S.sel = S.ep.satIndex.get(want.sat); touch(); }
 }
 
 // ---------------------------------------------------------------- controls
 $("run").addEventListener("change", e => { S.t = 0; openRun(e.target.value); });
-$("ly-tracks").addEventListener("change", e => { S.opts.tracks = e.target.checked; touch(); });
-$("ly-targets").addEventListener("change", e => { S.opts.targets = e.target.checked; touch(); });
 $("zoom-in").addEventListener("click", () => { view.zoomAt(1.5, view.W / 2, view.H / 2); touch(); });
 $("zoom-out").addEventListener("click", () => { view.zoomAt(1 / 1.5, view.W / 2, view.H / 2); touch(); });
-$("zoom-reset").addEventListener("click", () => { view.reset(); touch(); });
+$("zoom-reset").addEventListener("click", () => { layers.set("follow", false); view.reset(); touch(); });
 addEventListener("keydown", e => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName) && e.target.type !== "range") return;
   if (!S.ep) return;
@@ -113,10 +148,12 @@ addEventListener("keydown", e => {
   if (e.code === "Space") { e.preventDefault(); $("tl-play").click(); }
   else if (e.code === "ArrowRight") { e.preventDefault(); S.t = Math.min(S.ep.duration, S.t + step); setPlaying(false); }
   else if (e.code === "ArrowLeft") { e.preventDefault(); S.t = Math.max(0, S.t - step); setPlaying(false); }
+  else if (e.key === "f" || e.key === "F") { if (S.sel < 0) S.sel = 0; layers.set("follow", !opts.follow); }
+  else if (e.key === "Escape") { layers.set("follow", false); S.sel = -1; touch(); }
 });
 
 // ---------------------------------------------------------------- render loop
-const LAYERS = [background, graticule, tracks, targets, stations, satellites];
+const LAYERS = [background, graticule, coverage, tracks, footprints, targets, stations, links, satellites, labels];
 let last = performance.now(), lastHash = 0;
 function frame(now) {
   const dt = (now - last) / 1000; last = now;
@@ -127,8 +164,15 @@ function frame(now) {
   }
   if (dirty && S.ep) {
     dirty = false;
-    view.draw(LAYERS, { ep: S.ep, t: S.t, opts: S.opts, sel: S.sel, assets });
+    const cache = frameCache(S.ep, S.t);
+    const follow = opts.follow && S.sel >= 0;
+    if (follow && cache.state[S.sel]) { if (view.cam.z < 3) view.cam.z = 3; view.centerOn(cache.state[S.sel].lon, cache.state[S.sel].lat); }
+    view.draw(LAYERS, { ep: S.ep, t: S.t, opts, sel: S.sel, follow, assets, cache });
     timeline.update(S.t, S.playing);
+    log.render(S.t, !S.playing);
+    const hit = view.hits.find(h => h.k === S.sel && h.x >= 0 && h.x <= view.W);
+    if (follow && opts.card && hit) card.show(S.ep, S.sel, S.t, cache.state[S.sel], cache.activity[S.sel], hit);
+    else card.hide();
     if (now - lastHash > 500) { writeHash(); lastHash = now; }
   }
   requestAnimationFrame(frame);
@@ -137,4 +181,4 @@ requestAnimationFrame(frame);
 boot();
 
 // exposed for debugging in the browser console only
-window.eosol = { S, view, fmtT };
+window.eosol = { S, view, opts, fmtT };
