@@ -4,3 +4,5 @@ eosol — third-party data and components
 - Basemap viewer/web/static/coast.json: derived from Natural Earth `ne_110m_land`
   (https://www.naturalearthdata.com, public domain), via github.com/nvkelso/natural-earth-vector.
   Built with scripts/build_basemap.py.
+- uPlot 1.6.32 (MIT, Copyright (c) 2022 Leon Sorokin): viewer/web/vendor/uplot/, unmodified files from
+  the npm package `uplot`; licence text in viewer/web/vendor/uplot/LICENSE.

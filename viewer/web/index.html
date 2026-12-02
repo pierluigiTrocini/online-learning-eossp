@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>eosol viewer</title>
+<link rel="stylesheet" href="vendor/uplot/uPlot.min.css">
 <link rel="stylesheet" href="css/theme.css">
 </head>
 <body>
@@ -40,7 +41,15 @@
   </aside>
 </main>
 
-<section id="log" class="dock" aria-label="Event log"></section>
+<section class="dock" aria-label="Details">
+  <div class="dock-tabs" role="tablist">
+    <button role="tab" data-pane="log" class="on" aria-selected="true">Event log</button>
+    <button role="tab" data-pane="charts" aria-selected="false">Charts</button>
+    <button id="dock-toggle" class="dock-toggle" aria-expanded="true" title="Collapse or expand this panel">Hide</button>
+  </div>
+  <div id="log" class="pane" role="tabpanel"></div>
+  <div id="charts" class="pane" role="tabpanel" hidden></div>
+</section>
 
 <footer class="bar timeline">
   <button id="tl-play" aria-pressed="false">Play</button>
@@ -59,6 +68,7 @@
   <span id="tl-utc" class="num muted"></span>
 </footer>
 
+<script src="vendor/uplot/uPlot.iife.min.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

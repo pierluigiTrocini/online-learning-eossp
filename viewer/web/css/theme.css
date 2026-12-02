@@ -86,7 +86,24 @@ dt { color: var(--muted); } dd { margin: 0; text-align: right; overflow-wrap: an
 
 /* event log dock */
 .dock { border-top: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; height: 190px; min-height: 0; }
-.dock.collapsed { height: auto; } .dock.collapsed .lg-list { display: none; }
+.dock { height: 230px; }
+.dock.collapsed { height: auto; } .dock.collapsed .pane { display: none; }
+.dock-tabs { display: flex; gap: 0; padding: 0 14px; border-bottom: 1px solid var(--line-soft); }
+.dock-tabs [role=tab] { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); padding: 5px 12px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+.dock-tabs [role=tab].on { color: var(--text); border-bottom-color: var(--accent); }
+.dock-toggle { margin-left: auto; align-self: center; font-size: 11px; padding: 1px 8px; }
+.pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* charts */
+#charts { padding: 6px 14px 4px; }
+.charts-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.chart { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.chart figcaption { font-size: 11px; color: var(--text-2); margin-bottom: 2px; }
+.chart .plot { flex: 1; min-height: 0; }
+.charts-note { margin: 2px 0 0; }
+.uplot { font-family: var(--mono); }
+.u-legend { font-size: 11px; color: var(--text-2); text-align: left; margin: 0; }
+.u-legend .u-series th { font-weight: 400; }
+.u-legend .u-marker { width: 10px; height: 3px; }
 .log-head { display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--line-soft); }
 .log-head h2 { margin: 0; border: 0; padding: 0; }
 .log-head input[type=search] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); padding: 2px 8px; width: 24ch; }

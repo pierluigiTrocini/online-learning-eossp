@@ -16,21 +16,14 @@ export class EventLog {
     this.root = root; this.onSeek = onSeek; this.ep = null; this.events = []; this.key = ""; this.lastRender = 0;
     root.innerHTML = `
       <div class="log-head">
-        <h2>Event log</h2>
         <select class="lg-kind" aria-label="Event kind">${KINDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
         <select class="lg-sat" aria-label="Satellite"></select>
         <input class="lg-q" type="search" placeholder="search (e.g. c032, gs_a)" aria-label="Search events">
         <span class="lg-count muted small"></span>
-        <button class="lg-toggle" aria-expanded="true" title="Collapse or expand the log">Hide</button>
       </div>
       <ol class="lg-list" aria-live="polite"></ol>`;
     this.q = s => root.querySelector(s);
     for (const s of [".lg-kind", ".lg-sat", ".lg-q"]) this.q(s).addEventListener("input", () => this.render(this.t, true));
-    this.q(".lg-toggle").addEventListener("click", () => {
-      const open = root.classList.toggle("collapsed") === false;
-      this.q(".lg-toggle").textContent = open ? "Hide" : "Show"; this.q(".lg-toggle").setAttribute("aria-expanded", String(open));
-      window.dispatchEvent(new Event("resize"));
-    });
     this.q(".lg-list").addEventListener("click", e => {
       const li = e.target.closest("li[data-i]"); if (!li) return;
       this.onSeek(this.events[+li.dataset.i]);

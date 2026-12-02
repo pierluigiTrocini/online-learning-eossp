@@ -6,6 +6,7 @@ import { coverage, footprints, frameCache, labels, links } from "./layers/activi
 import { background, graticule } from "./layers/base.js";
 import { satellites, stations, targets, tracks } from "./layers/scene.js";
 import { satColor } from "./theme.js";
+import { Charts } from "./ui/charts.js";
 import { EventLog, bindLogKeyboard } from "./ui/log.js";
 import { LayersPanel } from "./ui/layers.js";
 import { SatCard } from "./ui/satcard.js";
@@ -55,6 +56,24 @@ function seekEvent(e) {
   touch();
 }
 const log = new EventLog($("log"), seekEvent);
+const charts = new Charts($("charts"), t => { S.t = Math.max(0, Math.min(S.ep.duration, t)); setPlaying(false); touch(); });
+
+// bottom dock: tabs (event log | charts) and collapse
+const dock = { pane: "log", open: true };
+document.querySelectorAll(".dock-tabs [role=tab]").forEach(b => b.addEventListener("click", () => {
+  dock.pane = b.dataset.pane;
+  document.querySelectorAll(".dock-tabs [role=tab]").forEach(x => { const on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-selected", String(on)); });
+  $("log").hidden = dock.pane !== "log"; $("charts").hidden = dock.pane !== "charts";
+  if (!dock.open) toggleDock();
+  charts.resize(); touch();
+}));
+function toggleDock() {
+  dock.open = !dock.open;
+  document.querySelector(".dock").classList.toggle("collapsed", !dock.open);
+  $("dock-toggle").textContent = dock.open ? "Hide" : "Show"; $("dock-toggle").setAttribute("aria-expanded", String(dock.open));
+  touch();
+}
+$("dock-toggle").addEventListener("click", toggleDock);
 bindLogKeyboard($("log"), seekEvent, () => log.events);
 
 function setPlaying(p) { S.playing = p; touch(); }
@@ -98,7 +117,7 @@ async function openRun(name) {
   try {
     const ep = await loadRun(name);
     S.ep = ep; S.t = Math.min(S.t, ep.duration); S.sel = -1; layers.set("follow", false); setPlaying(false);
-    timeline.setEpisode(ep); log.setEpisode(ep); fillEpisode(ep);
+    timeline.setEpisode(ep); log.setEpisode(ep); charts.setEpisode(ep); fillEpisode(ep);
     $("status").textContent = "";
     writeHash();
   } catch (e) {
@@ -169,7 +188,8 @@ function frame(now) {
     if (follow && cache.state[S.sel]) { if (view.cam.z < 3) view.cam.z = 3; view.centerOn(cache.state[S.sel].lon, cache.state[S.sel].lat); }
     view.draw(LAYERS, { ep: S.ep, t: S.t, opts, sel: S.sel, follow, assets, cache });
     timeline.update(S.t, S.playing);
-    log.render(S.t, !S.playing);
+    if (dock.open && dock.pane === "log") log.render(S.t, !S.playing);
+    charts.update(S.t, S.sel, dock.open && dock.pane === "charts");
     const hit = view.hits.find(h => h.k === S.sel && h.x >= 0 && h.x <= view.W);
     if (follow && opts.card && hit) card.show(S.ep, S.sel, S.t, cache.state[S.sel], cache.activity[S.sel], hit);
     else card.hide();
