@@ -1,0 +1,76 @@
+// Data layers: ground tracks, targets, ground stations, satellites.
+
+import { INK, MONO, rgba, satColor } from "../theme.js";
+
+/** Polyline over (lon, lat) samples [i0, i1], broken at the antimeridian. */
+function polyline(c, P, lon, lat, i0, i1) {
+  let pen = false;
+  c.beginPath();
+  for (let i = i0; i <= i1; i++) {
+    if (i > i0 && Math.abs(lon[i] - lon[i - 1]) > 180) pen = false;
+    const [x, y] = P(lon[i], lat[i]);
+    pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true;
+  }
+  c.stroke();
+}
+
+/** Ground tracks: one round period Π back (solid) and Π/2 ahead (dashed, replay only). */
+export function tracks(c, P, { ep, t, opts, sel }) {
+  if (!opts.tracks) return;
+  const back = ep.period || 5700, ahead = ep.source === "replay" ? (ep.period || 5700) / 2 : 0;
+  ep.tracks.forEach((tr, k) => {
+    const n = tr.t.length; if (n < 2) return;
+    const col = satColor(k), now = tr.at(t).i;
+    const iBack = Math.max(0, lowerIndex(tr.t, t - back)), iAhead = Math.min(n - 1, lowerIndex(tr.t, t + ahead) + 1);
+    c.lineWidth = k === sel ? 2 : 1.5; c.strokeStyle = rgba(col, k === sel ? 0.95 : 0.75); c.setLineDash([]);
+    polyline(c, P, tr.lon, tr.lat, iBack, now);
+    if (iAhead > now) { c.lineWidth = 1; c.strokeStyle = rgba(col, 0.45); c.setLineDash([4, 4]); polyline(c, P, tr.lon, tr.lat, now, iAhead); c.setLineDash([]); }
+  });
+}
+
+function lowerIndex(a, x) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; }
+
+/** Targets: hollow = not yet acquired at t, filled = acquired by some satellite; size ~ priority ρ. */
+export function targets(c, P, { ep, t, opts, view }) {
+  if (!opts.targets) return;
+  c.lineWidth = 1;
+  for (const g of ep.targets) {
+    const [x, y] = P(g.lon_deg, g.lat_deg);
+    if (x < -10 || x > view.W + 10 || y < -10 || y > view.H + 10) continue;
+    const r = 1.8 + 2.2 * Math.min(1, g.priority), acq = ep.firstAcq.get(g.target_id);
+    if (acq !== undefined && acq <= t) { c.fillStyle = INK.primary; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    else { c.strokeStyle = rgba("#FFFCF9", 0.35 + 0.45 * Math.min(1, g.priority)); c.strokeRect(x - r + 0.5, y - r + 0.5, 2 * r - 1, 2 * r - 1); }
+  }
+}
+
+/** Ground stations: triangle + name. */
+export function stations(c, P, { ep, view }) {
+  c.font = `11px ${MONO}`; c.textBaseline = "middle";
+  for (const g of ep.stations) {
+    const [x, y] = P(g.lon_deg, g.lat_deg);
+    if (x < -40 || x > view.W + 40) continue;
+    c.fillStyle = INK.primary; c.strokeStyle = "#1F0318"; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x, y - 6); c.lineTo(x + 5.5, y + 4); c.lineTo(x - 5.5, y + 4); c.closePath(); c.stroke(); c.fill();
+    label(c, g.name, x + 9, y, INK.secondary);
+  }
+}
+
+function label(c, text, x, y, color) {
+  c.lineJoin = "round"; c.lineWidth = 3; c.strokeStyle = "#1F0318"; c.strokeText(text, x, y);
+  c.fillStyle = color; c.fillText(text, x, y);
+}
+
+/** Satellites: marker with a surface ring, direct name label; selected one gets a frame. */
+export function satellites(c, P, { ep, t, view, sel }) {
+  c.font = `11px ${MONO}`; c.textBaseline = "middle";
+  ep.tracks.forEach((tr, k) => {
+    const s = tr.at(t); if (!s) return;
+    const [x, y] = P(s.lon, s.lat); if (x < -20 || x > view.W + 20) return;
+    const col = satColor(k);
+    c.fillStyle = "#1F0318"; c.fillRect(x - 6, y - 6, 12, 12);   // 2px surface ring
+    c.fillStyle = col; c.fillRect(x - 4, y - 4, 8, 8);
+    if (k === sel) { c.strokeStyle = INK.primary; c.lineWidth = 1.5; c.strokeRect(x - 9.5, y - 9.5, 19, 19); }
+    label(c, tr.name, x + 12, y - 9, INK.primary);
+    view.hits.push({ x, y, k });
+  });
+}

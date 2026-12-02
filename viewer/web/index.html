@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>eosol viewer</title>
+<link rel="stylesheet" href="css/theme.css">
+</head>
+<body>
+<header class="bar">
+  <h1>eosol <span>viewer</span></h1>
+  <label class="field">Run <select id="run" aria-label="Episode log"></select></label>
+  <div class="seg" role="group" aria-label="View">
+    <button id="view-2d" class="on" aria-pressed="true">2D</button>
+    <button id="view-3d" disabled title="3D view: step 7">3D</button>
+  </div>
+  <span id="status" class="muted" role="status"></span>
+</header>
+
+<main>
+  <section id="stage" aria-label="Map">
+    <div id="map"></div>
+    <div id="msg" class="msg" hidden></div>
+    <div class="map-tools">
+      <button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+      <button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+      <button id="zoom-reset" title="Whole world" aria-label="Whole world">⌂</button>
+    </div>
+    <div id="coord" class="coord muted"></div>
+  </section>
+
+  <aside>
+    <h2>Episode</h2>
+    <dl id="episode"></dl>
+    <h2>Layers</h2>
+    <div class="layers">
+      <label><input type="checkbox" id="ly-tracks" checked> Ground tracks</label>
+      <label><input type="checkbox" id="ly-targets" checked> Targets</label>
+    </div>
+    <h2>Legend</h2>
+    <ul id="legend" class="legend"></ul>
+    <p id="basemap-note" class="muted small" hidden>Coastlines not installed: run <code>scripts/build_basemap.py</code>.</p>
+  </aside>
+</main>
+
+<footer class="bar timeline">
+  <button id="tl-play" aria-pressed="false">Play</button>
+  <div class="track">
+    <canvas id="tl-marks" aria-hidden="true"></canvas>
+    <input type="range" id="tl-range" min="0" max="1" step="1" value="0" aria-label="Simulated time">
+  </div>
+  <label class="field">Speed
+    <select id="tl-speed" aria-label="Replay speed">
+      <option value="60">60×</option><option value="300" selected>300×</option>
+      <option value="900">900×</option><option value="3000">3000×</option>
+    </select>
+  </label>
+  <span id="tl-round" class="num"></span>
+  <span id="tl-clock" class="num"></span>
+  <span id="tl-utc" class="num muted"></span>
+</footer>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

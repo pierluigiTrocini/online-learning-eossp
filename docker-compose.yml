@@ -1,8 +1,9 @@
-# eosol: containerized simulator, live server and (from step 4) the web viewer.
+# eosol: containerized simulator, live server and web viewer.
 #
 # First run: git submodule update --init   (BSK-RL in external/bsk_rl, tag v1.3.12)
 # Tests:     docker compose run --rm sim
 # Episode:   docker compose run --rm sim uv run --no-sync python scripts/run_episode.py --config configs/scenarios/walker_4sat.yaml
+# Viewer:    docker compose up -d viewer    then open http://localhost:8080 (replay of runs/)
 # Live:      docker compose up -d live      then: curl -N http://localhost:8081/stream
 #            LIVE_CONFIG=configs/scenarios/minimal_1sat.yaml LIVE_ARGS="--speed max" docker compose up -d live
 #
@@ -44,6 +45,16 @@ services:
       LIVE_ARGS: ${LIVE_ARGS:---speed 60}
     ports:
       - "8081:8081"
+    restart: unless-stopped
+
+  viewer:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./viewer/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./viewer/web:/usr/share/nginx/html:ro
+      - ./runs:/data/runs:ro
     restart: unless-stopped
 
 volumes:

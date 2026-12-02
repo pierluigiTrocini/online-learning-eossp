@@ -1,0 +1,30 @@
+// Background layers: sea, coastlines (if the public-domain basemap is installed), graticule.
+
+import { INK, LAND, MONO, SEA } from "../theme.js";
+
+export function background(c, P, { view, assets }) {
+  const [x0, y0] = P(-180, 90), [x1, y1] = P(180, -90);
+  c.fillStyle = SEA; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+  if (assets.coast) {
+    c.fillStyle = LAND; c.strokeStyle = "rgba(255,252,249,0.35)"; c.lineWidth = 0.8;
+    for (const ring of assets.coast) {
+      c.beginPath();
+      ring.forEach(([lon, lat], i) => { const [x, y] = P(lon, lat); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+      c.closePath(); c.fill(); c.stroke();
+    }
+  }
+}
+
+/** Graticule with degree labels; the step adapts to the zoom. */
+export function graticule(c, P, { view }) {
+  const sc = view.sc, step = [5, 10, 15, 30, 45].find(g => g * sc >= 60) ?? 45;
+  c.strokeStyle = INK.faint; c.lineWidth = 1; c.beginPath();
+  for (let lon = -180; lon <= 180; lon += step) { const [x, ya] = P(lon, 90), [, yb] = P(lon, -90); c.moveTo(x, ya); c.lineTo(x, yb); }
+  for (let lat = -90; lat <= 90; lat += step) { const [xa, y] = P(-180, lat), [xb] = P(180, lat); c.moveTo(xa, y); c.lineTo(xb, y); }
+  c.stroke();
+  c.fillStyle = INK.muted; c.font = `10px ${MONO}`; c.textBaseline = "top";
+  const yTop = Math.max(4, P(0, 90)[1] + 4);        // on the top edge of the world (or of the canvas when zoomed in)
+  for (let lon = -180 + step; lon < 180; lon += step) { const [x] = P(lon, 0); if (x > 44 && x < view.W - 30) c.fillText(`${lon}°`, x + 3, yTop); }
+  c.textBaseline = "middle";
+  for (let lat = -90 + step; lat < 90; lat += step) { const [x, y] = P(-180, lat); const xx = Math.max(x, 44); if (y > 14 && y < view.H - 8) c.fillText(`${lat}°`, xx + 4, y - 6); }   // clear of the zoom buttons
+}

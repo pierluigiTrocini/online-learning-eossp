@@ -1,0 +1,6 @@
+eosol — third-party data and components
+
+- BSK-RL (MIT) and Basilisk (ISC): external/bsk_rl (git submodule) and the `bsk` wheel; not modified.
+- Basemap viewer/web/static/coast.json: derived from Natural Earth `ne_110m_land`
+  (https://www.naturalearthdata.com, public domain), via github.com/nvkelso/natural-earth-vector.
+  Built with scripts/build_basemap.py.
