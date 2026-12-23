@@ -31,7 +31,26 @@ export function tracks(c, P, { ep, t, opts, sel, wrap }) {
 
 function lowerIndex(a, x) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; }
 
-/** Targets: hollow = not yet acquired at t, filled = acquired by some satellite; size ~ priority ρ. */
+/** Round boundaries kΠ on the visible part of each track: a tick labelled with the round t that starts there. */
+export function roundMarks(c, P, { ep, t, opts }) {
+  if (!opts.rounds || !ep.period) return;
+  const ahead = ep.source === "replay" ? ep.period / 2 : 0, T = ep.nRounds ?? Infinity;
+  c.font = `10px ${MONO}`; c.textBaseline = "middle";
+  for (let k = Math.max(1, Math.ceil((t - ep.period) / ep.period)); k * ep.period <= Math.min(t + ahead, ep.tEnd) && k < T; k++) {
+    ep.tracks.forEach((tr, n) => {
+      const a = tr.at(k * ep.period), b = tr.at(k * ep.period + 30); if (!a || !b) return;
+      const p = P(a.lon, a.lat), q = P(b.lon, b.lat); if (!p || !q) return;
+      const dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy); if (!d || d > 200) return;   // antimeridian
+      const nx = -dy / d * 6, ny = dx / d * 6;
+      c.strokeStyle = satColor(n); c.lineWidth = 2.5;
+      c.beginPath(); c.moveTo(p[0] - nx, p[1] - ny); c.lineTo(p[0] + nx, p[1] + ny); c.stroke();
+      label(c, `t=${k + 1}`, p[0] + 9, p[1] + 9, INK.secondary);
+    });
+  }
+}
+
+/** Targets: hollow = not yet acquired at t, filled = acquired by some satellite, faint = request not
+    arrived yet (a_i > t) or expired; size ~ priority ρ. */
 export function targets(c, P, { ep, t, opts, view }) {
   if (!opts.targets) return;
   c.lineWidth = 1;
@@ -41,6 +60,7 @@ export function targets(c, P, { ep, t, opts, view }) {
     if (x < -10 || x > view.W + 10 || y < -10 || y > view.H + 10) continue;
     const r = 1.8 + 2.2 * Math.min(1, g.priority), acq = ep.firstAcq.get(g.target_id);
     if (acq !== undefined && acq <= t) { c.fillStyle = INK.primary; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    else if ((g.arrival_s ?? 0) > t || (g.deadline_s ?? Infinity) < t) { c.strokeStyle = rgba("#FFFCF9", 0.16); c.strokeRect(x - r + 0.5, y - r + 0.5, 2 * r - 1, 2 * r - 1); }
     else { c.strokeStyle = rgba("#FFFCF9", 0.35 + 0.45 * Math.min(1, g.priority)); c.strokeRect(x - r + 0.5, y - r + 0.5, 2 * r - 1, 2 * r - 1); }
   }
 }

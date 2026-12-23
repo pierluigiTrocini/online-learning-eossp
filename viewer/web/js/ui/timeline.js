@@ -34,7 +34,7 @@ export class Timeline {
     this.el.play.setAttribute("aria-pressed", String(playing));
     this.el.clock.textContent = `T+${fmtT(t)} / ${fmtT(dur)}`;
     const d = ep.utc(t); this.el.utc.textContent = d ? fmtUTC(d) : "";
-    const r = ep.roundOf(t), T = ep.period ? Math.ceil(dur / ep.period - 1e-6) : null;
+    const r = ep.roundOf(t), T = ep.nRounds ?? (ep.period ? Math.ceil(dur / ep.period - 1e-6) : null);
     this.el.round.textContent = r ? `round ${Math.min(r, T)} / ${T}` : "";
     this.drawMarks();
   }
@@ -49,7 +49,7 @@ export class Timeline {
     const x = t => (t / ep.duration) * W;
     if (ep.period) {
       c.fillStyle = INK.muted;
-      for (let t = ep.period; t < ep.duration; t += ep.period) c.fillRect(Math.round(x(t)), 0, 1, H);
+      for (let k = 1, t = ep.period; t < ep.duration && k < (ep.nRounds ?? Infinity); k++, t += ep.period) c.fillRect(Math.round(x(t)), 0, 1, H);
     }
     c.fillStyle = BASE.accent;
     for (const a of ep.acquisitions) c.fillRect(Math.round(x(a.t)), H - 4, 1, 4);

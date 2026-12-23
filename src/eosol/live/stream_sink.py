@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from eosol.logging.events import LOG_SCHEMA_VERSION, EventSink
+from eosol.logging.events import LOG_SCHEMA_VERSION, NOT_STREAMED, EventSink
 
 if TYPE_CHECKING:
     from eosol.live.hub import LiveHub
@@ -26,7 +26,8 @@ class StreamSink(EventSink):
         self.hub.episode_started({"log_schema_version": LOG_SCHEMA_VERSION, **meta})  # same as meta.json
 
     def emit(self, table, row):
-        self._pending.append([table, row])
+        if table not in NOT_STREAMED:
+            self._pending.append([table, row])
 
     def flush(self, t: float) -> None:
         """Publish the rows buffered since the last flush (called once per step)."""

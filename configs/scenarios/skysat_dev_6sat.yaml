@@ -36,7 +36,9 @@ ground:
     - {name: troll, lat_deg: -72.0, lon_deg: 2.5}
 cells:
   gamma_deg: 30            # K = 72
-  targets_per_cell: 5
+  targets_per_cell: 20     # more illuminated targets per round than the memory budget allows
+arrivals:                  # neutral values, no real request data
+  initial_fraction: 0.3    # share available from round 1; the others arrive uniformly over the episode
 discretization:
   delta_s: 10
 illumination:
@@ -45,3 +47,4 @@ simulation:
   epoch_utc: "2021 JUN 21 00:00:00.000 (UTC)"
 features:
   round_env: true          # R1: one decision round per orbit
+  cells: true              # R2: task catalogue per round

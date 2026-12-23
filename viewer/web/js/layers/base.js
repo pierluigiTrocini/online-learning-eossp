@@ -1,4 +1,4 @@
-// Background layers: sea, coastlines (if the public-domain basemap is installed), graticule.
+// Background layers: sea, coastlines (if the public-domain basemap is installed), graticule, cells.
 
 import { INK, LAND, MONO, SEA } from "../theme.js";
 
@@ -27,6 +27,27 @@ export function graticule(c, P, { view }) {
   for (let lon = -180 + step; lon < 180; lon += step) { const [x] = P(lon, 0); if (x > 44 && x < view.W - 30) c.fillText(`${lon}°`, x + 3, yTop); }
   c.textBaseline = "middle";
   for (let lat = -90 + step; lat < 90; lat += step) { const [x, y] = P(-180, lat); const xx = Math.max(x, 44); if (y > 14 && y < view.H - 8) c.fillText(`${lat}°`, xx + 4, y - 6); }   // clear of the zoom buttons
+}
+
+/** Cells of side γ (A6): outline and index c, numbered west→east, then south→north. */
+export function cells(c, P, { ep, opts, view }) {
+  const g = ep.meta.scenario?.cells?.gamma_deg;
+  if (!opts.cells || !g) return;
+  const nLat = Math.round(180 / g), nLon = Math.round(360 / g), ds = Math.min(g, 3);
+  const line = (n, at) => {                          // sampled: cell sides are curved on the globe
+    let pen = false;
+    for (let i = 0; i <= n; i++) { const p = P(...at(i)); if (!p) { pen = false; continue; } pen ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); pen = true; }
+  };
+  c.strokeStyle = "rgba(242,175,41,0.45)"; c.lineWidth = 1; c.beginPath();
+  for (let j = 0; j <= nLon; j++) line(Math.round(180 / ds), i => [-180 + j * g, -90 + i * ds]);
+  for (let i = 0; i <= nLat; i++) line(Math.round(360 / ds), j => [-180 + j * ds, -90 + i * g]);
+  c.stroke();
+  c.font = `11px ${MONO}`; c.fillStyle = "rgba(242,175,41,0.85)"; c.textAlign = "center"; c.textBaseline = "middle";
+  for (let i = 0; i < nLat; i++) for (let j = 0; j < nLon; j++) {
+    const p = P(-180 + (j + 0.5) * g, -90 + (i + 0.5) * g);
+    if (p && p[0] > 0 && p[0] < view.W && p[1] > 0 && p[1] < view.H) c.fillText(String(i * nLon + j), p[0], p[1]);
+  }
+  c.textAlign = "start";
 }
 
 background.only2d = true;

@@ -1,4 +1,4 @@
-// Episode store: the rows of one episode log (schema v0/v1), indexed for queries at time t.
+// Episode store: the rows of one episode log (schema v0 to v3), indexed for queries at time t.
 // Rows arrive all at once (replay) or step by step (live); both go through append().
 
 export const TABLES = ["targets", "states", "actions", "acquisitions", "downlinks", "outcomes", "windows"];
@@ -60,6 +60,7 @@ export class Episode {
     this.epochMs = parseEpoch(meta.epoch_utc ?? meta.scenario?.simulation?.epoch_utc);
     this.period = meta.round_period_s;
     this.tLimit = meta.time_limit_s;
+    this.nRounds = meta.scenario?.horizon?.n_rounds ?? null;   // T
     this.sats = (meta.satellites || []).map((s, k) => ({ ...s, index: k }));
     this.satIndex = new Map(this.sats.map(s => [s.name, s.index]));
     this.tracks = this.sats.map(s => new SatTrack(s.name, s.index));
@@ -122,8 +123,9 @@ export class Episode {
   /** Duration shown by the timeline: the configured limit when known, else what has arrived. */
   get duration() { return this.source === "replay" ? Math.max(this.tEnd, 1) : Math.max(this.tLimit || 0, this.tEnd, 1); }
 
-  /** Round index t (1-based, as in the formulation) of simulated time `time`. */
-  roundOf(time) { return this.period ? Math.floor(time / this.period) + 1 : null; }
+  /** Round index t (1-based, as in the formulation) of simulated time `time`; the simulator stops
+   *  up to one tick after TΠ, which still belongs to round T. */
+  roundOf(time) { return this.period ? Math.min(Math.floor(time / this.period) + 1, this.nRounds ?? Infinity) : null; }
 
   /** UTC date of simulated time `time` [s], or null without an epoch. */
   utc(time) { return this.epochMs === null ? null : new Date(this.epochMs + time * 1000); }

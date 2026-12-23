@@ -15,6 +15,7 @@ from eosol.config import load_config
 from eosol.live.hub import LiveHub
 from eosol.live.server import make_server
 from eosol.logging.episode_log import LogSink, read_log
+from eosol.logging.events import NOT_STREAMED
 from eosol.sim.episode import run_episode
 
 SCEN = Path(__file__).parents[1] / "configs" / "scenarios"
@@ -175,7 +176,7 @@ def test_snapshot_mid_episode(tmp_path):
         assert lv.hub.wait_episode(1)
         streamed = [row for e, d in events if e == "rows" for row in d["rows"]]
         log = read_log(Path(lv.hub.status()["run_dir"]))
-        n_rows = sum(len(v) for k, v in log.items() if k not in ("meta", "summary", "timing"))
+        n_rows = sum(len(v) for k, v in log.items() if k not in ("meta", "summary", "timing", *NOT_STREAMED))
         assert len(streamed) == n_rows
         assert sum(1 for e, _ in events if e == "rows") > 2  # snapshot + live steps
     finally:

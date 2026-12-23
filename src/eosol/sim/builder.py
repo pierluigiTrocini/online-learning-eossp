@@ -10,14 +10,14 @@ from Basilisk.utilities import orbitalMotion
 from bsk_rl import ConstellationTasking, data
 
 from eosol.config.models import ScenarioConfig
+from eosol.core.cells import TargetSpec, generate_targets, with_arrivals
 from eosol.geometry import min_elevation_for_off_nadir
 from eosol.seeding import SeedManager
-from eosol.sim.cells import TargetSpec, generate_targets
 from eosol.sim.orbits import OrbitElements, constellation_orbits, round_period_s
 from eosol.sim.satellites import make_satellite_class
 from eosol.sim.scenario import FixedTargets
 
-_UNIMPLEMENTED_FEATURES = ("cells", "joint_plan", "ground_reward", "nonstationarity", "emergency")
+_UNIMPLEMENTED_FEATURES = ("joint_plan", "ground_reward", "nonstationarity", "emergency")
 
 
 @dataclass
@@ -59,11 +59,12 @@ def _sat_args(cfg: ScenarioConfig, o: OrbitElements, battery_capacity_ws: float)
 
 
 def build_env(cfg: ScenarioConfig, seeds: SeedManager, vizard_dir: str | Path | None = None) -> BuiltScenario:
-    """Build the BSK-RL environment. ``features.round_env`` (R1) only changes how it is run.
+    """Build the BSK-RL environment. ``features.round_env`` (R1) and
+    ``features.cells`` (R2) only change how it is run and what is exposed.
 
     Args:
         cfg: Validated scenario.
-        seeds: Seed manager; ``targets`` and ``priorities`` streams generate the catalogue.
+        seeds: Seed manager; ``targets``, ``priorities`` and ``arrivals`` streams generate the targets.
         vizard_dir: Folder for Vizard files, or ``None`` to disable them.
     """
     on = [f for f in _UNIMPLEMENTED_FEATURES if getattr(cfg.features, f)]
@@ -72,6 +73,8 @@ def build_env(cfg: ScenarioConfig, seeds: SeedManager, vizard_dir: str | Path | 
 
     orbits = constellation_orbits(cfg)
     targets = generate_targets(cfg.cells, seeds.fresh_generator("targets"), seeds.fresh_generator("priorities"))
+    period = round_period_s(cfg)
+    targets = with_arrivals(targets, cfg.arrivals, seeds, cfg.horizon.n_rounds, period)
     sat_cls = make_satellite_class(cfg.satellite.n_ahead_image)
     battery_capacity = float(cfg.satellite.bsk_sat_args.get("batteryStorageCapacity", sat_cls.default_sat_args()["batteryStorageCapacity"]))
     satellites = [sat_cls(name=o.name, sat_args=_sat_args(cfg, o, battery_capacity)) for o in orbits]
@@ -83,7 +86,6 @@ def build_env(cfg: ScenarioConfig, seeds: SeedManager, vizard_dir: str | Path | 
         ],
         gsMinimumElevation=np.radians(cfg.ground.min_elev_deg),
     )
-    period = round_period_s(cfg)
     time_limit = cfg.horizon.n_rounds * period
     env = ConstellationTasking(
         satellites=satellites,

@@ -17,8 +17,13 @@ TABLES_V0: tuple[str, ...] = ("targets", "states", "actions", "acquisitions", "d
 TABLES_V1: tuple[str, ...] = TABLES_V0 + ("outcomes", "windows")
 #: Schema v2 (plan 01, R1) adds ``rounds``, one row per round; empty without ``round_env``.
 TABLES_V2: tuple[str, ...] = TABLES_V1 + ("rounds",)
-TABLES: tuple[str, ...] = TABLES_V2
-LOG_SCHEMA_VERSION = 2
+#: Schema v3 (plan 01, R2) adds ``tasks``, the executable tasks of each round (empty without
+#: ``cells``), and ``arrival_s``/``deadline_s`` in ``targets``.
+TABLES_V3: tuple[str, ...] = TABLES_V2 + ("tasks",)
+TABLES: tuple[str, ...] = TABLES_V3
+LOG_SCHEMA_VERSION = 3
+#: Tables kept on disk but not streamed live: thousands of rows per round, unused by the viewer.
+NOT_STREAMED: frozenset[str] = frozenset({"tasks"})
 
 
 class EventSink:

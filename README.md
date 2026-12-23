@@ -31,7 +31,8 @@ A bridge will extract abstract instances (tasks, transition times, consumption) 
 ```
 ├── src/eosol/
 │   ├── config/        # scenario YAML loading and validation (pydantic)
-│   ├── sim/           # BSK-RL environment: orbits, satellites, target cells, episode loop
+│   ├── core/          # model code without BSK-RL: cells, targets and request arrivals
+│   ├── sim/           # BSK-RL environment: orbits, satellites, rounds, task catalogue, episode loop
 │   ├── policies/      # demo policies (greedy, random)
 │   ├── logging/       # event sink and JSON Lines episode logs
 │   ├── live/          # live server (Server-Sent Events, standard library only)

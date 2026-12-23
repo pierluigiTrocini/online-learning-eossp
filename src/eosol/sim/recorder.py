@@ -116,10 +116,11 @@ class EpisodeRecorder:
             )
         )
         for t in built.targets:
-            self.sink.emit("targets", dict(target_id=t.target_id, cell_id=t.cell_id, class_id=t.cell_id, lat_deg=_r(t.lat_deg), lon_deg=_r(t.lon_deg), priority=_r(t.priority)))
+            self.sink.emit("targets", dict(target_id=t.target_id, cell_id=t.cell_id, class_id=t.cell_id, lat_deg=_r(t.lat_deg), lon_deg=_r(t.lon_deg), priority=_r(t.priority), arrival_s=t.arrival_s, deadline_s=t.deadline_s))
 
     def states(self, t: float) -> None:
-        for name in self.built.env.agents:
+        # BSK-RL has no agents left at the time limit: the last row uses the satellites still alive
+        for name in self.built.env.agents or [n for n, s in self.sats.items() if s.is_alive()]:
             d = self.sats[name].dynamics
             r = np.asarray(d.r_BN_P, dtype=float)
             lat, lon = ecef_to_latlon(r)

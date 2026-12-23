@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from bsk_rl.scene.targets import Target, UniformTargets
 
+from eosol.core.cells import TargetSpec
 from eosol.geometry import R_EQ_M, latlon_to_ecef
-from eosol.sim.cells import TargetSpec
 
 
 class FixedTargets(UniformTargets):

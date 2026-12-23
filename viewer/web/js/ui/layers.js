@@ -5,6 +5,8 @@ const KEY = "eosol.viewer.layers.v1";
 export const LAYER_GROUPS = [
   { title: "Map", items: [
     { id: "tracks", label: "Ground tracks", on: true },
+    { id: "rounds", label: "Round boundaries", on: true },
+    { id: "cells", label: "Cells (classes c)", on: false },
     { id: "targets", label: "Targets", on: true },
     { id: "stations", label: "Ground stations", on: true },
     { id: "daynight", label: "Day / night (3D, approximate Sun)", on: true },

@@ -56,14 +56,10 @@ def test_round_boundaries(with_rounds):
 
 
 def test_round_rows_match_states(with_rounds):
-    """BSK-RL has no agents left at the time limit, so ``states`` has no row at the final instant."""
     states = {(s["sat"], s["t"]): s for s in with_rounds.tables["states"]}
-    t_final = with_rounds.summary["sim_time_s"]
     for r in with_rounds.tables["rounds"]:
         for s in r["satellites"]:
             for end in ("start", "end"):
-                if r[f"t_{end}"] == t_final:
-                    continue
                 row = states[(s["sat"], r[f"t_{end}"])]
                 assert (s[f"battery_{end}"], s[f"storage_{end}"]) == (row["battery"], row["storage"])
     assert sum(r["n_acquisitions"] for r in with_rounds.tables["rounds"]) == len(with_rounds.tables["acquisitions"])

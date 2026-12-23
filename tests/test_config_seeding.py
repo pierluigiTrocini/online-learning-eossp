@@ -19,7 +19,7 @@ def test_scenarios_validate(name):
     cfg = load_config(SCEN / f"{name}.yaml")
     assert cfg.name == name
     on = {f for f, v in cfg.features.model_dump().items() if v}
-    assert on == (set() if name == "walker_4sat" else {"round_env"})
+    assert on == (set() if name == "walker_4sat" else {"round_env", "cells"})
 
 
 def test_override_seed():

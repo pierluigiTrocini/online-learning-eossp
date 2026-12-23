@@ -133,7 +133,7 @@ class Ground(_Strict):
 
 
 class Cells(_Strict):
-    """Lat/lon grid of side γ (A6); in point 1 the cells only place the targets."""
+    """Lat/lon grid of side γ (A6): cells place the targets and are the classes c."""
 
     gamma_deg: float = Field(gt=0, le=90)
     targets_per_cell: int = Field(gt=0)
@@ -144,6 +144,18 @@ class Cells(_Strict):
             if abs(span / self.gamma_deg - round(span / self.gamma_deg)) > 1e-9:
                 raise ValueError("gamma_deg must divide both 180 and 360")
         return self
+
+
+class Arrivals(_Strict):
+    """Request flow: exogenous arrival a_i and deadline b_i of each target (neutral values).
+
+    The defaults give a static catalogue: every target available from round 1, no deadline.
+    """
+
+    initial_fraction: float = Field(
+        default=1.0, ge=0, le=1, description="Expected share of targets available from the start; the others arrive uniformly over the episode."
+    )
+    lifetime_rounds: float | None = Field(default=None, gt=0, description="b_i − a_i in rounds; omitted = no deadline.")
 
 
 class Discretization(_Strict):
@@ -191,11 +203,20 @@ class ScenarioConfig(_Strict):
     satellite: Satellite
     ground: Ground
     cells: Cells
+    arrivals: Arrivals = Arrivals()
     discretization: Discretization
     illumination: Illumination = Illumination()
     simulation: Simulation = Simulation()
     features: Features = Features()
     viz: Viz = Viz()
+
+    @model_validator(mode="after")
+    def _feature_dependencies(self) -> "ScenarioConfig":
+        if self.features.cells and not self.features.round_env:
+            raise ValueError("features.cells (task catalogue per round) needs features.round_env")
+        if self.features.cells and (self.discretization.delta_s < 1 or not self.discretization.delta_s.is_integer()):
+            raise ValueError("discretization.delta_s must be a whole number of seconds (task ids use it)")
+        return self
 
     @model_validator(mode="after")
     def _homogeneous(self) -> "ScenarioConfig":

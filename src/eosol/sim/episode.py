@@ -1,7 +1,8 @@
 """Run one episode with a demonstration policy and emit its events.
 
 With ``features.round_env`` off the episode is one uninterrupted run; with the flag on it
-advances one round at a time through :class:`~eosol.sim.round_env.RoundEnv` (R1).
+advances one round at a time through :class:`~eosol.sim.round_env.RoundEnv` (R1);
+``features.cells`` adds the task catalogue of each round (R2).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from eosol.seeding import SeedManager
 from eosol.sim.builder import build_env
 from eosol.sim.recorder import EpisodeRecorder, EpisodeStopped, StepLoop
 from eosol.sim.round_env import RoundEnv
+from eosol.sim.tasks import TaskCatalog
 
 __all__ = ["EpisodeStopped", "run_episode"]
 
@@ -48,11 +50,12 @@ def run_episode(
     recorder = EpisodeRecorder(cfg, built, sink)
     recorder.start(seeds, policy_name)
     built.env.reset(seed=seeds.bsk_seed)
+    catalog = TaskCatalog(cfg, built) if cfg.features.cells else None
     t_wall_reset = time.perf_counter()
 
     loop = StepLoop(cfg, built, recorder, on_step)
     if cfg.features.round_env:
-        env = RoundEnv(loop, cfg.horizon.n_rounds)
+        env = RoundEnv(loop, cfg.horizon.n_rounds, catalog)
         _, info = env.reset()
         over = info["stopped"]
         while not over:

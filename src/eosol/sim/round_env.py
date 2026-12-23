@@ -12,6 +12,7 @@ from typing import Any
 
 from eosol.policies.demo import DemoPolicy
 from eosol.sim.recorder import StepLoop, rounded
+from eosol.sim.tasks import Task, TaskCatalog
 
 
 class RoundEnv:
@@ -24,13 +25,16 @@ class RoundEnv:
     Args:
         loop: Inner loop on an environment that has already been reset.
         n_rounds: T, number of rounds of the episode.
+        catalog: Task catalogue (R2, ``features.cells``), or ``None``.
     """
 
-    def __init__(self, loop: StepLoop, n_rounds: int) -> None:
+    def __init__(self, loop: StepLoop, n_rounds: int, catalog: TaskCatalog | None = None) -> None:
         self.loop, self.n_rounds = loop, n_rounds
         self.period_s = loop.built.round_period_s
         self.t = 0  # last completed (or interrupted) round
         self._over = True
+        self.catalog = catalog
+        self._tasks: list[Task] = []  # tasks of the next round
 
     def _resources(self) -> dict[str, dict[str, float]]:
         return {
@@ -39,9 +43,13 @@ class RoundEnv:
         }
 
     def _obs(self) -> dict[str, Any]:
-        """Observation of the next round: index, nominal bounds and satellite resources."""
+        """Observation of the next round: index, nominal bounds, satellite resources and tasks.
+
+        D_t is empty until feedback exists (R4), so a target already imaged stays available.
+        """
         t = self.t + 1
-        return dict(t=t, t0=(t - 1) * self.period_s, t1=t * self.period_s, satellites=self._resources())
+        self._tasks = [] if self.catalog is None or self._over else self.catalog.tasks_of_round(t)
+        return dict(t=t, t0=(t - 1) * self.period_s, t1=t * self.period_s, satellites=self._resources(), tasks=self._tasks)
 
     def reset(self) -> tuple[dict[str, Any], dict[str, Any]]:
         """Log the initial state and return ``(obs, info)`` of round 1. Call it once."""
@@ -65,6 +73,8 @@ class RoundEnv:
         loop, rec = self.loop, self.loop.rec
         t = self.t + 1
         t1 = t * self.period_s
+        for p in self._tasks:
+            rec.sink.emit("tasks", p.row())
         t_start, n_acq, before = loop.sim_time, rec.n_acq, self._resources()
         loop.advance(action_round, t1)
         after, complete = self._resources(), loop.sim_time >= t1
