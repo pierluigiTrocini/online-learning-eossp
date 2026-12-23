@@ -1,0 +1,45 @@
+# Development scenario: SkySat-8-13 (6 satellites, one plane).
+# Geometry: SkySat sun-synchronous block at 450 km (ESA Earth Online: lowered from 500 km in early 2020).
+# Equator crossing as local time of the DESCENDING node (eoPortal: "LTDN of 1030 or 1300 hours").
+# SkySat-8-13: ESA gives ~13:00, one eoPortal table gives 13:30; 13:00 is used.
+# PLACEHOLDERS until historical TLEs are checked: the date, and equal spacing within each plane.
+# Platform parameters (slew, memory, energy) are neutral, not SkySat data.
+schema_version: 1
+name: skysat_dev_6sat
+seed: 0
+horizon:
+  n_rounds: 15
+constellation:
+  type: explicit
+  orbits:
+    - {name: skysat8, altitude_km: 450, inclination_deg: 97.2, ltdn_h: 13.0, true_anomaly_deg: 0}
+    - {name: skysat9, altitude_km: 450, inclination_deg: 97.2, ltdn_h: 13.0, true_anomaly_deg: 60}
+    - {name: skysat10, altitude_km: 450, inclination_deg: 97.2, ltdn_h: 13.0, true_anomaly_deg: 120}
+    - {name: skysat11, altitude_km: 450, inclination_deg: 97.2, ltdn_h: 13.0, true_anomaly_deg: 180}
+    - {name: skysat12, altitude_km: 450, inclination_deg: 97.2, ltdn_h: 13.0, true_anomaly_deg: 240}
+    - {name: skysat13, altitude_km: 450, inclination_deg: 97.2, ltdn_h: 13.0, true_anomaly_deg: 300}
+satellite:
+  observation_s: 10        # d_p (A1)
+  memory_budget: 10        # M^C [images]; the physical storage holds 20 images = 2 budgets
+  memory_rate: 0.1         # M^I [images/s]: one image per observation
+  energy_budget: 100.0e+3  # E^C [J]
+  imaging_power_w: 30      # E^I, BSK-RL instrument
+  slew_power_w: 30         # E^M: the instrument stays on while BSK-RL slews to a target
+  max_off_nadir_deg: 45
+  # (A2), provisional: calibrated by the quick test (plan 01, §5.7)
+  slew: {omega_max_deg_s: 1.9, alpha_max_deg_s2: 3.5, settle_s: 50, margin_s: 0}
+  bsk_sat_args: {dataStorageCapacity: 160.0e+6, instrumentBaudRate: 8.0e+6, transmitterBaudRate: -8.0e+6}
+ground:
+  min_elev_deg: 10
+  stations:
+    - {name: svalbard, lat_deg: 78.2, lon_deg: 15.4}
+    - {name: troll, lat_deg: -72.0, lon_deg: 2.5}
+cells:
+  gamma_deg: 30            # K = 72
+  targets_per_cell: 5
+discretization:
+  delta_s: 10
+illumination:
+  min_sun_elev_deg: 10
+simulation:
+  epoch_utc: "2021 JUN 21 00:00:00.000 (UTC)"

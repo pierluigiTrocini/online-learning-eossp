@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from eosol.config.models import ExplicitConstellation, ScenarioConfig, WalkerDelta
 from eosol.geometry import R_EQ_M, keplerian_period
+from eosol.sim.sun import days_since_j2000, mean_sun_right_ascension_deg
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,16 @@ class OrbitElements:
     @property
     def altitude_m(self) -> float:
         return self.a_m - R_EQ_M
+
+
+def raan_from_ltdn(ltdn_h: float, epoch_utc: str) -> float:
+    """RAAN [deg] of an orbit whose descending node has local mean time ``ltdn_h`` at the epoch.
+
+    RAAN = α_sun + 15°·(LTDN − 12) + 180° (mod 360), with α_sun the right ascension of the
+    mean Sun. Precession of the equinox since J2000 (~0.3° in 2021) is neglected.
+    """
+    alpha = mean_sun_right_ascension_deg(days_since_j2000(epoch_utc))
+    return (alpha + 15.0 * (ltdn_h - 12.0) + 180.0) % 360.0
 
 
 def walker_delta(c: WalkerDelta) -> list[OrbitElements]:
@@ -71,7 +82,7 @@ def constellation_orbits(cfg: ScenarioConfig) -> list[OrbitElements]:
             a_m=R_EQ_M + o.altitude_km * 1e3,
             e=o.eccentricity,
             i_deg=o.inclination_deg,
-            raan_deg=o.raan_deg,
+            raan_deg=raan_from_ltdn(o.ltdn_h, cfg.simulation.epoch_utc) if o.ltdn_h is not None else o.raan_deg or 0.0,
             argp_deg=o.arg_periapsis_deg,
             f_deg=o.true_anomaly_deg,
         )

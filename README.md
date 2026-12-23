@@ -37,7 +37,7 @@ A bridge will extract abstract instances (tasks, transition times, consumption) 
 │   ├── live/          # live server (Server-Sent Events, standard library only)
 │   ├── seeding.py     # SeedManager: independent random streams derived from one seed
 │   └── geometry.py
-├── configs/scenarios/ # minimal_1sat.yaml, walker_4sat.yaml
+├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests)
 ├── scripts/           # run_episode.py, check_episode.py, build_basemap.py
 ├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
 ├── external/bsk_rl/   # BSK-RL git submodule, pinned at tag v1.3.12 (not modified)
@@ -74,7 +74,7 @@ docker compose run --rm sim
 ```
 
 ```bash
-docker compose run --rm sim uv run --no-sync python scripts/run_episode.py --config configs/scenarios/walker_4sat.yaml
+docker compose run --rm sim uv run --no-sync python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.yaml
 ```
 
 ```bash
@@ -100,7 +100,7 @@ uv run pytest -q
 ```
 
 ```bash
-uv run python scripts/run_episode.py --config configs/scenarios/walker_4sat.yaml --seed 0 --policy greedy
+uv run python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.yaml --seed 0 --policy greedy
 ```
 
 | Option | Meaning |

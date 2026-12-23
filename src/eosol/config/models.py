@@ -2,7 +2,8 @@
 
 Every scenario parameter lives in the YAML file; nothing scenario-specific is hard-coded.
 Unknown keys are rejected (``extra="forbid"``) so that typos fail loudly.
-All values are neutral and illustrative: no real mission is modelled.
+The orbital geometry may follow a real constellation (SkySat scenarios); the platform
+parameters (slew, memory, energy) are neutral and do not describe any real satellite.
 """
 
 from __future__ import annotations
@@ -11,7 +12,12 @@ from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from eosol.geometry import R_EQ_M, keplerian_period
+
 SCHEMA_VERSION = 1
+
+#: Maximum relative difference between an orbital period and Π (homogeneous constellation).
+PERIOD_TOLERANCE = 0.01
 
 
 class _Strict(BaseModel):
@@ -56,9 +62,21 @@ class KeplerianElements(_Strict):
     altitude_km: float = Field(gt=100, description="Altitude of the semi-major axis above R_eq.")
     eccentricity: float = Field(default=0.0, ge=0, lt=1)
     inclination_deg: float = Field(ge=0, le=180)
-    raan_deg: float = 0.0
+    raan_deg: float | None = Field(default=None, description="RAAN; 0 if neither this nor ltdn_h is given.")
+    ltdn_h: float | None = Field(
+        default=None,
+        ge=0,
+        lt=24,
+        description="Local mean time of the descending node [h]; with the epoch date it fixes the RAAN.",
+    )
     arg_periapsis_deg: float = 0.0
     true_anomaly_deg: float = 0.0
+
+    @model_validator(mode="after")
+    def _one_raan(self) -> "KeplerianElements":
+        if self.raan_deg is not None and self.ltdn_h is not None:
+            raise ValueError("give either raan_deg or ltdn_h, not both")
+        return self
 
 
 class ExplicitConstellation(_Strict):
@@ -70,17 +88,27 @@ Constellation = Annotated[Union[WalkerDelta, ExplicitConstellation], Field(discr
 
 
 class Slew(_Strict):
-    """Bang-bang slew parameters of the abstract model (A2). Not used by BSK-RL physics."""
+    """Transition time ΔT = ΔV + ΔS of the abstract model (A2). Not used by BSK-RL physics.
+
+    ΔV is the bang-bang slew with ω and α. Values are provisional until the quick test
+    (plan 01, §5.7) calibrates them on BSK-RL.
+    """
 
     omega_max_deg_s: float = Field(gt=0)
     alpha_max_deg_s2: float = Field(gt=0)
+    settle_s: float = Field(default=50.0, ge=0, description="ΔS [s]: stabilization time.")
+    margin_s: float = Field(default=0.0, ge=0, description="Safety margin [s] added to ΔT.")
 
 
 class Satellite(_Strict):
     """Defaults shared by all satellites."""
 
-    memory_budget: float = Field(default=1.0, gt=0, description="Per-orbit memory budget, normalized (12).")
-    energy_budget: float = Field(default=1.0, gt=0, description="Per-orbit energy budget, normalized (13).")
+    observation_s: float = Field(default=10.0, gt=0, description="d_p [s]: duration of an observation (A1).")
+    memory_budget: float = Field(default=10.0, gt=0, description="M^C [images]: per-orbit memory budget (12).")
+    memory_rate: float = Field(default=0.1, gt=0, description="M^I [images/s]: memory per unit of imaging time.")
+    energy_budget: float = Field(default=100e3, gt=0, description="E^C [J]: per-orbit energy budget (13).")
+    imaging_power_w: float = Field(default=30.0, ge=0, description="E^I [W]: energy per unit of imaging time.")
+    slew_power_w: float = Field(default=30.0, ge=0, description="E^M [W]: energy per unit of slew time.")
     max_off_nadir_deg: float = Field(gt=0, lt=90)
     slew: Slew
     initial_battery_fraction: float = Field(default=0.8, gt=0, le=1)
@@ -122,6 +150,12 @@ class Discretization(_Strict):
     delta_s: float = Field(gt=0, description="δ [s]: step of the discretized windows (A1).")
 
 
+class Illumination(_Strict):
+    """Daylight condition on the target; BSK-RL does not check it. Applied by the task catalogue (R2)."""
+
+    min_sun_elev_deg: float = Field(default=10.0, ge=-90, lt=90, description="Minimum Sun elevation at the target.")
+
+
 class Simulation(_Strict):
     epoch_utc: str = Field(
         default="2026 JAN 01 00:00:00.000 (UTC)",
@@ -158,9 +192,25 @@ class ScenarioConfig(_Strict):
     ground: Ground
     cells: Cells
     discretization: Discretization
+    illumination: Illumination = Illumination()
     simulation: Simulation = Simulation()
     features: Features = Features()
     viz: Viz = Viz()
+
+    @model_validator(mode="after")
+    def _homogeneous(self) -> "ScenarioConfig":
+        """One round duration Π for all satellites: periods within PERIOD_TOLERANCE of Π."""
+        c = self.constellation
+        altitudes = [c.altitude_km] if isinstance(c, WalkerDelta) else [o.altitude_km for o in c.orbits]
+        periods = [keplerian_period(R_EQ_M + h * 1e3) for h in altitudes]
+        ref = self.horizon.round_period_s or periods[0]
+        for n, p in enumerate(periods):
+            if abs(p - ref) > PERIOD_TOLERANCE * ref:
+                raise ValueError(
+                    f"orbit {n}: period {p:.1f} s differs from the round duration {ref:.1f} s "
+                    f"by more than {PERIOD_TOLERANCE:.0%} (the constellation must be homogeneous)"
+                )
+        return self
 
     @property
     def n_satellites(self) -> int:

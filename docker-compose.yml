@@ -2,7 +2,7 @@
 #
 # First run: git submodule update --init   (BSK-RL in external/bsk_rl, tag v1.3.12)
 # Tests:     docker compose run --rm sim
-# Episode:   docker compose run --rm sim uv run --no-sync python scripts/run_episode.py --config configs/scenarios/walker_4sat.yaml
+# Episode:   docker compose run --rm sim uv run --no-sync python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.yaml
 # Viewer:    docker compose up -d viewer    then open http://localhost:8080 (replay of runs/)
 # Live:      docker compose up -d live      then: curl -N http://localhost:8081/stream
 #            LIVE_CONFIG=configs/scenarios/minimal_1sat.yaml LIVE_ARGS="--speed max" docker compose up -d live
@@ -41,7 +41,7 @@ services:
       UV_PYTHON_DOWNLOADS: never
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
-      LIVE_CONFIG: ${LIVE_CONFIG:-configs/scenarios/walker_4sat.yaml}
+      LIVE_CONFIG: ${LIVE_CONFIG:-configs/scenarios/skysat_dev_6sat.yaml}
       LIVE_ARGS: ${LIVE_ARGS:---speed 60}
     ports:
       - "8081:8081"

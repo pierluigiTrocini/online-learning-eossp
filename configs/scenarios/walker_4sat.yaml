@@ -1,4 +1,4 @@
-# Reference constellation: Walker-delta 97.4°:4/2/1 at 500 km. Neutral parameters.
+# Regression tests only (the reference scenarios are skysat_*): Walker-delta 97.4°:4/2/1 at 500 km. Neutral parameters.
 schema_version: 1
 name: walker_4sat
 seed: 0
@@ -12,8 +12,6 @@ constellation:
   inclination_deg: 97.4
   phasing: 1
 satellite:
-  memory_budget: 1.0
-  energy_budget: 1.0
   max_off_nadir_deg: 45
   slew: {omega_max_deg_s: 3.0, alpha_max_deg_s2: 1.0}
 ground:

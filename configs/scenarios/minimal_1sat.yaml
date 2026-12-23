@@ -1,4 +1,9 @@
-# Smoke-test scenario: one satellite, coarse grid, few targets. Neutral parameters.
+# Smoke-test scenario: one satellite of the SkySat-8-13 plane, few targets.
+# Geometry: SkySat sun-synchronous block at 450 km (ESA Earth Online: lowered from 500 km in early 2020).
+# Equator crossing as local time of the DESCENDING node (eoPortal: "LTDN of 1030 or 1300 hours").
+# SkySat-8-13: ESA gives ~13:00, one eoPortal table gives 13:30; 13:00 is used.
+# PLACEHOLDERS until historical TLEs are checked: the date, and equal spacing within each plane.
+# Platform parameters (slew, memory, energy) are neutral, not SkySat data.
 schema_version: 1
 name: minimal_1sat
 seed: 0
@@ -7,18 +12,29 @@ horizon:
 constellation:
   type: explicit
   orbits:
-    - {name: sat0, altitude_km: 500, inclination_deg: 97.4, raan_deg: 0, true_anomaly_deg: 0}
+    - {name: skysat8, altitude_km: 450, inclination_deg: 97.2, ltdn_h: 13.0, true_anomaly_deg: 0}
 satellite:
-  memory_budget: 1.0
-  energy_budget: 1.0
+  observation_s: 10        # d_p (A1)
+  memory_budget: 10        # M^C [images]; the physical storage holds 20 images = 2 budgets
+  memory_rate: 0.1         # M^I [images/s]: one image per observation
+  energy_budget: 100.0e+3  # E^C [J]
+  imaging_power_w: 30      # E^I, BSK-RL instrument
+  slew_power_w: 30         # E^M: the instrument stays on while BSK-RL slews to a target
   max_off_nadir_deg: 45
-  slew: {omega_max_deg_s: 3.0, alpha_max_deg_s2: 1.0}
+  # (A2), provisional: calibrated by the quick test (plan 01, §5.7)
+  slew: {omega_max_deg_s: 1.9, alpha_max_deg_s2: 3.5, settle_s: 50, margin_s: 0}
+  bsk_sat_args: {dataStorageCapacity: 160.0e+6, instrumentBaudRate: 8.0e+6, transmitterBaudRate: -8.0e+6}
 ground:
   min_elev_deg: 10
   stations:
-    - {name: gs_a, lat_deg: 40.0, lon_deg: 15.0}
+    - {name: svalbard, lat_deg: 78.2, lon_deg: 15.4}
+    - {name: troll, lat_deg: -72.0, lon_deg: 2.5}
 cells:
-  gamma_deg: 30
+  gamma_deg: 30            # K = 72
   targets_per_cell: 2
 discretization:
   delta_s: 10
+illumination:
+  min_sun_elev_deg: 10
+simulation:
+  epoch_utc: "2021 JUN 21 00:00:00.000 (UTC)"
