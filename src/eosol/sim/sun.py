@@ -11,14 +11,10 @@ from datetime import datetime
 
 import numpy as np
 
+from eosol.epoch import parse_epoch
 from eosol.geometry import latlon_to_ecef
 
 _J2000 = datetime(2000, 1, 1, 12)
-
-
-def parse_epoch(epoch_utc: str) -> datetime:
-    """Parse the Basilisk epoch format, e.g. ``"2021 JUN 21 00:00:00.000 (UTC)"``."""
-    return datetime.strptime(epoch_utc.replace("(UTC)", "").strip(), "%Y %b %d %H:%M:%S.%f")
 
 
 def days_since_j2000(epoch_utc: str, t_s: float = 0.0) -> float:

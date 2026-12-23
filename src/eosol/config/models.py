@@ -10,8 +10,9 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from eosol.epoch import parse_epoch
 from eosol.geometry import R_EQ_M, keplerian_period
 
 SCHEMA_VERSION = 1
@@ -177,6 +178,13 @@ class Simulation(_Strict):
     state_dt_s: float = Field(
         default=30.0, gt=0, description="Max step duration: sampling interval of the 'states' table."
     )
+
+    @field_validator("epoch_utc")
+    @classmethod
+    def _valid_epoch(cls, v: str) -> str:
+        """Reject a bad epoch with the config, not in the middle of an episode."""
+        parse_epoch(v)
+        return v
 
 
 class Features(_Strict):

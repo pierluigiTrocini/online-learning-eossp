@@ -30,6 +30,29 @@ def test_raan_from_ltdn():
     assert raan_from_ltdn(12.0, "2021 MAR 21 00:00:00.000 (UTC)") == pytest.approx(180.0, abs=2.5)
 
 
+def test_epoch_without_fractional_seconds():
+    """Same date with and without fractional seconds or suffix: same Sun and RAAN, no crash."""
+    full = "2021 JUN 21 06:30:15.000 (UTC)"
+    for text in ("2021 JUN 21 06:30:15 (UTC)", "2021 JUN 21 06:30:15"):
+        assert days_since_j2000(text) == days_since_j2000(full)
+    raw = _raw("minimal_1sat")
+    raw["horizon"]["n_rounds"] = 1
+    raw["simulation"]["epoch_utc"] = "2021 JUN 21 00:00:00 (UTC)"
+    sink, ref = MemorySink(), MemorySink()
+    run_episode(ScenarioConfig.model_validate(raw), sink)
+    raw["simulation"]["epoch_utc"] = "2021 JUN 21 00:00:00.000 (UTC)"
+    run_episode(ScenarioConfig.model_validate(raw), ref)
+    assert sink.tables == ref.tables and sink.tables["tasks"]
+
+
+@pytest.mark.parametrize("epoch", ["", "2021-06-21T00:00:00", "2021 JUN 31 00:00:00.000 (UTC)", "2021 JUN 21 00:00:00.000 (TDB)"])
+def test_invalid_epoch_rejected_with_the_config(epoch):
+    raw = _raw()
+    raw["simulation"]["epoch_utc"] = epoch
+    with pytest.raises(ValidationError, match="invalid epoch"):
+        ScenarioConfig.model_validate(raw)
+
+
 @pytest.mark.parametrize("name,n,planes", [("skysat_ref_13sat", 13, 2), ("skysat_dev_6sat", 6, 1), ("minimal_1sat", 1, 1)])
 def test_scenarios(name, n, planes):
     cfg = load_config(SCEN / f"{name}.yaml")
