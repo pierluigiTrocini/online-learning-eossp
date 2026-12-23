@@ -17,7 +17,7 @@ from eosol.sim.orbits import OrbitElements, constellation_orbits, round_period_s
 from eosol.sim.satellites import make_satellite_class
 from eosol.sim.scenario import FixedTargets
 
-_UNIMPLEMENTED_FEATURES = ("round_env", "cells", "joint_plan", "ground_reward", "nonstationarity", "emergency")
+_UNIMPLEMENTED_FEATURES = ("cells", "joint_plan", "ground_reward", "nonstationarity", "emergency")
 
 
 @dataclass
@@ -59,7 +59,7 @@ def _sat_args(cfg: ScenarioConfig, o: OrbitElements, battery_capacity_ws: float)
 
 
 def build_env(cfg: ScenarioConfig, seeds: SeedManager, vizard_dir: str | Path | None = None) -> BuiltScenario:
-    """Build the point-1 environment (all feature flags off).
+    """Build the BSK-RL environment. ``features.round_env`` (R1) only changes how it is run.
 
     Args:
         cfg: Validated scenario.

@@ -38,3 +38,5 @@ illumination:
   min_sun_elev_deg: 10
 simulation:
   epoch_utc: "2021 JUN 21 00:00:00.000 (UTC)"
+features:
+  round_env: true          # R1: one decision round per orbit

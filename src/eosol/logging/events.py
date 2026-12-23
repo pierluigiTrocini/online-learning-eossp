@@ -15,8 +15,10 @@ TABLES_V0: tuple[str, ...] = ("targets", "states", "actions", "acquisitions", "d
 #: ``eclipse`` field in ``states`` and drawing parameters in ``meta``. Backward compatible:
 #: every v0 table and field is unchanged.
 TABLES_V1: tuple[str, ...] = TABLES_V0 + ("outcomes", "windows")
-TABLES: tuple[str, ...] = TABLES_V1
-LOG_SCHEMA_VERSION = 1
+#: Schema v2 (plan 01, R1) adds ``rounds``, one row per round; empty without ``round_env``.
+TABLES_V2: tuple[str, ...] = TABLES_V1 + ("rounds",)
+TABLES: tuple[str, ...] = TABLES_V2
+LOG_SCHEMA_VERSION = 2
 
 
 class EventSink:

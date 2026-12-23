@@ -1,4 +1,4 @@
-"""Episode log on disk, schema v1 (v0 tables unchanged, plus ``outcomes`` and ``windows``).
+"""Episode log on disk, schema v2 (v1 tables unchanged, plus ``rounds``).
 
 Layout of one run folder::
 
