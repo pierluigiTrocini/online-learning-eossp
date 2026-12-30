@@ -185,4 +185,4 @@ def test_command_runs_without_bsk_rl(tmp_path):
     )
     out = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True).stdout
     assert "not an upper bound" in out
-    assert {f.name for f in (tmp_path / "out").iterdir()} == {"config.yaml", "meta.json", "rounds.csv", "seeds.json", "summary.json", "regret.png"}
+    assert {f.name for f in (tmp_path / "out").iterdir()} == {"config.yaml", "meta.json", "rounds.csv", "seeds.json", "summary.json", "regret.png", "seeds"}

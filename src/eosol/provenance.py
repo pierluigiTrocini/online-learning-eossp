@@ -1,7 +1,8 @@
-"""Where a result comes from: git commit and package versions."""
+"""Where a result comes from: git commit, source code and package versions."""
 
 from __future__ import annotations
 
+import hashlib
 import platform
 import subprocess
 from importlib.metadata import version
@@ -26,6 +27,15 @@ def git_dirty() -> bool | None:
     """True if tracked files differ from the commit; None if git is not available."""
     status = _git("status", "--porcelain", "--untracked-files=no")
     return None if status is None else bool(status)
+
+
+def source_fingerprint() -> str:
+    """Hash of the Python files of the package. Unlike the commit, it does not change with the
+    documentation, and it sees the changes not committed yet."""
+    root, h = Path(__file__).resolve().parent, hashlib.blake2b(digest_size=16)
+    for f in sorted(root.rglob("*.py")):
+        h.update(f.relative_to(root).as_posix().encode() + b"\0" + f.read_bytes())
+    return h.hexdigest()
 
 
 def package_versions(*packages: str) -> dict[str, str]:

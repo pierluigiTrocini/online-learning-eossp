@@ -129,6 +129,8 @@ uv run python scripts/run_online.py --config configs/online/synthetic_small.yaml
 
 The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row per seed, learner and round), `seeds.json`, `summary.json`, `regret.png`, the resolved `config.yaml` and `meta.json` (versions and git commit). The reference π* knows θ but is myopic and uses the same oracle as the learners, so it is not an upper bound and the regret may be negative.
 
+`--processes N` runs N seeds at the same time, with identical results. The completed seeds are kept in `<out>/seeds`: the same command with the same `--out` resumes an interrupted experiment, and a larger `--seeds` computes only the new ones. If the configuration, the code or the package versions have changed, the command stops with an error.
+
 Two regrets are reported. The trajectory regret (`pseudo_regret`) compares a learner with π* along its own history. The per-round regret compares each plan with the plan of the same oracle for the true mean rewards, on the same problem the learner had to solve; `per_round_regret: false` skips it.
 
 `certified_ratio` is the value of a plan divided by an upper bound on the optimum of the round: the true ratio is at least that, and a low value may come from a loose bound.

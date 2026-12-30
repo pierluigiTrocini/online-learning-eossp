@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import csv
 import json
+import multiprocessing
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -24,6 +26,7 @@ from eosol.core.oracles import Oracle, QuickBound, dp_upper_bound, plan_value
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.plan import Plan, RoundProblem
 from eosol.core.theta import VaryingTheta, make_theta
+from eosol.online.cache import SeedCache, SeedResult
 from eosol.online.clairvoyant import clairvoyant
 from eosol.online.config import OnlineConfig, StoredInstances
 from eosol.online.env import OnlineEnv, RoundResult, TaskDelay
@@ -138,7 +141,10 @@ class Results:
     seeds: list[int]
     rows: list[dict]
     per_seed: list[dict]
-    timing: Counter  # [s], over all seeds
+    timing: Counter  # [s], summed over all seeds, also when they ran at the same time
+    processes: int = 1
+    n_reused: int = 0  # seeds read from the cache
+    wall_s: float = 0.0  # real duration, without the seeds read from the cache
 
     def exact_summary(self) -> dict | None:
         """Estimate of α, α-regret and regret against V*_H; None when nothing was solved exactly."""
@@ -191,7 +197,7 @@ class Results:
             timing=dict(
                 generation_ms_per_round=round(1e3 * self.timing["generation"] / episodes, 3),
                 **{f"{k}_ms_per_round_and_learner": round(1e3 * self.timing[k] / episodes / n_learners, 3) for k in ("environment", "learner", "oracle", "benchmark")},
-                total_s=round(sum(self.timing.values()), 2),
+                total_s=round(sum(self.timing.values()), 2), wall_s=round(self.wall_s, 2), processes=self.processes, seeds_reused=self.n_reused,
             ),
             exact=exact,
             notes=notes(self.config, bool(exact and "alpha" in exact)),
@@ -280,16 +286,59 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
     return rows, info
 
 
-def run_experiment(cfg: OnlineConfig, seeds: Sequence[int], instance_dir: Path | None = None, progress=None) -> Results:
-    """Run every seed in sequence. ``progress`` is called with each finished seed."""
-    rows, per_seed, timing = [], [], Counter()
+def _complete_seed(cfg: OnlineConfig, seed: int, instance_dir: Path | None, cache: SeedCache | None) -> SeedResult:
+    """Run one seed and save it. It is the job of a worker process."""
+    timing: Counter = Counter()
+    rows, info = run_seed(cfg, seed, timing, instance_dir)
+    if cache is not None:
+        cache.save(seed, (rows, info, timing))
+    return rows, info, timing
+
+
+def run_experiment(
+    cfg: OnlineConfig, seeds: Sequence[int], instance_dir: Path | None = None, progress: Callable[[int], None] | None = None,
+    processes: int = 1, cache: SeedCache | None = None,
+) -> Results:
+    """Run every seed. The results do not depend on ``processes``.
+
+    Args:
+        cfg: Experiment.
+        seeds: Seeds, in the order of the tables.
+        instance_dir: Also write the instances here.
+        progress: Called with each seed as soon as it is computed, in any order.
+        processes: Worker processes, one seed at a time each.
+        cache: Completed seeds, read and written; none = compute all of them. If a seed fails
+            the error is raised at once, and the seeds already completed stay in the cache.
+    """
+    c0, done, todo = time.perf_counter(), {}, []
     for seed in seeds:
-        r, info = run_seed(cfg, seed, timing, instance_dir)
-        rows += r
-        per_seed.append(info)
+        found = cache.load(seed) if cache is not None and (instance_dir is None or (instance_dir / f"seed{seed:03d}").exists()) else None
+        if found is None:
+            todo.append(seed)
+        else:
+            done[seed] = found
+    n_reused = len(done)
+
+    def finished(seed: int, result: SeedResult) -> None:
+        done[seed] = result
         if progress is not None:
             progress(seed)
-    return Results(cfg, list(seeds), rows, per_seed, timing)
+
+    if processes > 1 and len(todo) > 1:
+        # "spawn" on every platform: a worker starts clean and inherits no state
+        pool = ProcessPoolExecutor(min(processes, len(todo)), mp_context=multiprocessing.get_context("spawn"))
+        try:
+            jobs = {pool.submit(_complete_seed, cfg, seed, instance_dir, cache): seed for seed in todo}
+            for job in as_completed(jobs):
+                finished(jobs[job], job.result())
+        finally:
+            pool.shutdown(cancel_futures=True)  # after an error: the running seeds end, the others do not start
+    else:
+        for seed in todo:
+            finished(seed, _complete_seed(cfg, seed, instance_dir, cache))
+    parts = [done[seed] for seed in seeds]
+    timing = sum((Counter(x) for _, _, x in parts), Counter())
+    return Results(cfg, list(seeds), [r for rows, _, _ in parts for r in rows], [info for _, info, _ in parts], timing, processes, n_reused, time.perf_counter() - c0)
 
 
 def _cell(x) -> str:

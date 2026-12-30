@@ -1,7 +1,10 @@
 """Run an abstract experiment (no BSK-RL) and write tables and regret plot.
 
 Example:
-    uv run python scripts/run_online.py --config configs/online/synthetic_small.yaml --seeds 20
+    uv run python scripts/run_online.py --config configs/online/synthetic_small.yaml --seeds 20 --processes 4
+
+The completed seeds are kept in <out>/seeds: the same command with the same --out resumes an
+interrupted experiment, and a larger --seeds computes only the new ones.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from eosol.online.cache import SeedCache
 from eosol.online.config import load_online_config
 from eosol.online.plots import plot_regret
 from eosol.online.runner import run_experiment, write_results
@@ -23,13 +27,25 @@ def main() -> None:
     p.add_argument("--first-seed", type=int, default=None)
     p.add_argument("--out", type=Path, default=None, help="folder (default: outputs/online/<name>-<date and time>)")
     p.add_argument("--save-instances", action="store_true", help="also write the instances (they can be regenerated from the seed)")
+    p.add_argument("--processes", type=int, default=1, help="seeds run at the same time (the results do not depend on it)")
     args = p.parse_args()
+    if args.processes < 1:
+        p.error("--processes must be at least 1")
 
     cfg = load_online_config(args.config)
     first = cfg.first_seed if args.first_seed is None else args.first_seed
     seeds = range(first, first + (args.seeds or cfg.n_seeds))
     out = args.out or Path("outputs/online") / f"{cfg.name}-{datetime.now():%Y%m%d-%H%M%S}"
-    res = run_experiment(cfg, seeds, out / "instances" if args.save_instances else None, lambda s: print(f"seed {s} done", file=sys.stderr))
+    try:
+        cache = SeedCache(out / "seeds", cfg)
+    except ValueError as e:
+        p.error(str(e))
+    res = run_experiment(
+        cfg, seeds, out / "instances" if args.save_instances else None, lambda s: print(f"seed {s} done", file=sys.stderr),
+        processes=args.processes, cache=cache,
+    )
+    if res.n_reused:
+        print(f"{res.n_reused} seeds already completed, not computed again", file=sys.stderr)
     summary = write_results(res, out)
     plot_regret(res, out / "regret.png")
 
