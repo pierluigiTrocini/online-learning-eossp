@@ -50,5 +50,27 @@ export function cells(c, P, { ep, opts, view }) {
   c.textAlign = "start";
 }
 
+/** True cloud probability 1 − θ_c of the round at time t: whiter = cloudier, with the value.
+ *  The learner never sees it. On the globe a cell is drawn when its whole outline is visible. */
+export function clouds(c, P, { ep, t, opts, view }) {
+  const g = ep.meta.scenario?.cells?.gamma_deg, theta = opts.clouds && ep.theta.get(ep.roundOf(t));
+  if (!theta || !g) return;
+  const nLon = Math.round(360 / g), n = Math.max(1, Math.round(g / 3));
+  c.font = `11px ${MONO}`; c.textAlign = "center"; c.textBaseline = "middle";
+  theta.forEach((x, k) => {
+    const lon = -180 + (k % nLon) * g, lat = -90 + Math.floor(k / nLon) * g, edge = [];
+    for (let i = 0; i < n; i++) edge.push(P(lon + g * i / n, lat));
+    for (let i = 0; i < n; i++) edge.push(P(lon + g, lat + g * i / n));
+    for (let i = 0; i < n; i++) edge.push(P(lon + g - g * i / n, lat + g));
+    for (let i = 0; i < n; i++) edge.push(P(lon, lat + g - g * i / n));
+    if (edge.some(p => !p)) return;
+    c.fillStyle = `rgba(255,252,249,${(0.5 * (1 - x)).toFixed(3)})`;
+    c.beginPath(); edge.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.closePath(); c.fill();
+    const p = P(lon + g / 2, lat + g / 4);           // below the index drawn by `cells`
+    if (p && p[0] > 0 && p[0] < view.W && p[1] > 0 && p[1] < view.H) { c.fillStyle = INK.primary; c.fillText(`${Math.round(100 * (1 - x))}%`, p[0], p[1]); }
+  });
+  c.textAlign = "start";
+}
+
 background.only2d = true;
 graticule.only2d = true;

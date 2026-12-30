@@ -7,6 +7,7 @@ export const LAYER_GROUPS = [
     { id: "tracks", label: "Ground tracks", on: true },
     { id: "rounds", label: "Round boundaries", on: true },
     { id: "cells", label: "Cells (classes c)", on: false },
+    { id: "clouds", label: "Cloud probability 1 − θ (true, hidden from the learner)", on: false },
     { id: "targets", label: "Targets", on: true },
     { id: "stations", label: "Ground stations", on: true },
     { id: "daynight", label: "Day / night (3D, approximate Sun)", on: true },

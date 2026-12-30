@@ -201,6 +201,47 @@ class Outcomes(_Strict):
         return self
 
 
+class PriorityEvent(_Strict):
+    """From round ``t`` the priority of the targets in some cells is multiplied by ``factor``."""
+
+    t: int = Field(gt=0, description="First round of the event.")
+    n_rounds: int | None = Field(default=None, gt=0, description="Duration; omitted = until the end.")
+    cells: list[int] | None = Field(default=None, min_length=1, description="Classes c; omitted = all.")
+    factor: float = Field(ge=0)
+
+
+class NonStationarity(_Strict):
+    """What changes from round to round. Independent components, same for the two levels.
+
+    The learner knows priorities and energy budgets of the current round; it never knows θ.
+    """
+
+    theta: Literal["stationary", "piecewise", "drift"] = Field(default="stationary", description="Constant, (A11) or (A12).")
+    n_changes: int = Field(default=3, ge=0, description="L (A11): rounds in which θ is drawn again from the prior.")
+    variation_budget: float = Field(default=1.0, gt=0, description="V_H (A12): bound on Σ_t ‖θ_t − θ_{t−1}‖∞.")
+    drift_step: float = Field(default=0.2, gt=0, description="Standard deviation of one step of the random walk on logit θ.")
+    priority_events: list[PriorityEvent] = Field(default_factory=list)
+    energy_final_fraction: float = Field(default=1.0, gt=0, le=1, description="Share of E^C left in the last round (battery degradation).")
+    energy_shape: Literal["linear", "step"] = Field(default="linear", description="'step': the whole loss at energy_step_round.")
+    energy_step_round: int | None = Field(default=None, gt=1)
+
+    @model_validator(mode="after")
+    def _step(self) -> "NonStationarity":
+        if (self.energy_shape == "step") != (self.energy_step_round is not None):
+            raise ValueError("energy_step_round goes with energy_shape: step")
+        return self
+
+    def check(self, n_rounds: int, n_classes: int) -> None:
+        """Consistency with the horizon and the classes of the experiment."""
+        if self.theta == "piecewise" and self.n_changes > n_rounds - 1:
+            raise ValueError(f"n_changes = {self.n_changes} does not fit in {n_rounds} rounds")
+        for e in self.priority_events:
+            if e.t > n_rounds or not all(0 <= c < n_classes for c in e.cells or []):
+                raise ValueError(f"priority event out of range: {e}")
+        if self.energy_step_round is not None and self.energy_step_round > n_rounds:
+            raise ValueError("energy_step_round is after the last round")
+
+
 class Simulation(_Strict):
     epoch_utc: str = Field(
         default="2026 JAN 01 00:00:00.000 (UTC)",
@@ -247,6 +288,7 @@ class ScenarioConfig(_Strict):
     discretization: Discretization
     illumination: Illumination = Illumination()
     outcomes: Outcomes = Outcomes()
+    nonstationarity: NonStationarity = Field(default=NonStationarity(), description="Used with features.nonstationarity.")
     simulation: Simulation = Simulation()
     features: Features = Features()
     viz: Viz = Viz()
@@ -262,6 +304,8 @@ class ScenarioConfig(_Strict):
         for flag, other in needs.items():
             if getattr(self.features, flag) and not getattr(self.features, other):
                 raise ValueError(f"features.{flag} needs features.{other}")
+        if self.features.nonstationarity:
+            self.nonstationarity.check(self.horizon.n_rounds, self.cells.n_classes)
         return self
 
     @model_validator(mode="after")

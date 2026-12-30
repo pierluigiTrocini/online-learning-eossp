@@ -7,7 +7,7 @@ import pytest
 from eosol.config import load_config
 from eosol.config.models import Outcomes
 from eosol.core.outcomes import NOT_EXECUTED, OBSERVED, OutcomeModel
-from eosol.core.theta import StationaryTheta, draw_theta
+from eosol.core.theta import StationaryTheta, make_theta
 from eosol.logging.events import MemorySink
 from eosol.seeding import SeedManager
 from eosol.sim.episode import run_episode
@@ -135,7 +135,7 @@ def test_same_outcomes_as_the_abstract_level(episode):
     """Same seed, task id and θ: same Z and ξ (A17), on a model built independently."""
     cfg, sink = episode
     seeds = SeedManager(cfg.seed)
-    model = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(draw_theta(cfg.outcomes, seeds, 72)))
+    model = OutcomeModel(cfg.outcomes, seeds, make_theta(cfg.outcomes, cfg.nonstationarity, seeds, 72, cfg.horizon.n_rounds))
     phi = {p["task_id"]: p["off_nadir_deg"] for p in sink.tables["tasks"]}
     for r in sink.tables["feedback"]:
         if r["clear_sky"] is not None:

@@ -56,6 +56,7 @@ class RoundEnv:
             self.executor = PlanExecutor(loop.cfg.satellite, targets, self._task_done)
             loop.on_acquisition = self.executor.acquired
         self.ground: GroundSegment | None = None
+        self._outcomes = outcomes
         if outcomes is not None:
             g, bits = loop.cfg.ground, {n: float(s.sat_args["instrumentBaudRate"]) for n, s in loop.rec.sats.items()}
             self.ground = GroundSegment(outcomes, bits, lambda row: loop.rec.sink.emit("feedback", row), g.max_delay_rounds, g.check_rounds)
@@ -131,6 +132,8 @@ class RoundEnv:
         planned: dict[str, Any] = {}
         if self.executor is not None:
             planned, action_round = self._load(action_round, t1), self.executor
+        if self._outcomes is not None:
+            rec.sink.emit("theta", dict(t=t, theta=[rounded(x) for x in self._outcomes.theta.theta(t)]))
         for p in self._tasks:
             rec.sink.emit("tasks", p.row())
         t_start, n_acq, before = loop.sim_time, rec.n_acq, self._resources()

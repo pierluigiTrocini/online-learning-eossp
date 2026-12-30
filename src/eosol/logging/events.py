@@ -26,8 +26,11 @@ TABLES_V4: tuple[str, ...] = TABLES_V3 + ("plans",)
 #: Schema v5 (R4) adds ``feedback``: outcome, reward and delivery round of every planned task
 #: (empty without ``ground_reward``).
 TABLES_V5: tuple[str, ...] = TABLES_V4 + ("feedback",)
-TABLES: tuple[str, ...] = TABLES_V5
-LOG_SCHEMA_VERSION = 5
+#: Schema v6 (R5) adds ``theta``: one row per round with the true θ_t of every class (empty
+#: without ``ground_reward``). For the analysis and the viewer: a learner never sees it.
+TABLES_V6: tuple[str, ...] = TABLES_V5 + ("theta",)
+TABLES: tuple[str, ...] = TABLES_V6
+LOG_SCHEMA_VERSION = 6
 #: Tables kept on disk but not streamed live: thousands of rows per round, unused by the viewer.
 NOT_STREAMED: frozenset[str] = frozenset({"tasks"})
 

@@ -34,12 +34,18 @@ arrivals:
   initial_fraction: 0.6
 discretization:
   delta_s: 10
+nonstationarity:
+  theta: piecewise         # (A11)
+  n_changes: 1             # L
+  priority_events:
+    - {t: 3, n_rounds: 2, cells: [12, 13, 14, 15, 16, 17], factor: 2.0}
+  energy_final_fraction: 0.8
 features:
   round_env: true
   cells: true
   joint_plan: true
   ground_reward: true
-  nonstationarity: false
+  nonstationarity: true
   emergency: false
 viz:
   vizard: false

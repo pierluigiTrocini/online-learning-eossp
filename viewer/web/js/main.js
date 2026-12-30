@@ -4,7 +4,7 @@
 import { LiveClient, liveAvailable } from "./data/live.js";
 import { listRuns, loadRun } from "./data/replay.js";
 import { coverage, footprints, frameCache, labels, links } from "./layers/activity.js";
-import { background, cells, graticule } from "./layers/base.js";
+import { background, cells, clouds, graticule } from "./layers/base.js";
 import { roundMarks, satellites, stations, targets, tracks } from "./layers/scene.js";
 import { satColor } from "./theme.js";
 import { Charts } from "./ui/charts.js";
@@ -276,7 +276,7 @@ addEventListener("keydown", e => {
 });
 
 // ---------------------------------------------------------------- render loop
-const LAYERS = [background, graticule, cells, coverage, tracks, roundMarks, footprints, targets, stations, links, satellites, labels];
+const LAYERS = [background, clouds, graticule, cells, coverage, tracks, roundMarks, footprints, targets, stations, links, satellites, labels];
 let last = performance.now(), lastHash = 0;
 function frame(now, once = false) {                     // once: synchronous redraw (PNG export)
   if (once) { dirty = true; }

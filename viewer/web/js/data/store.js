@@ -1,7 +1,7 @@
 // Episode store: the rows of one episode log (schema v0 to v3), indexed for queries at time t.
 // Rows arrive all at once (replay) or step by step (live); both go through append().
 
-export const TABLES = ["targets", "states", "actions", "acquisitions", "downlinks", "outcomes", "windows"];
+export const TABLES = ["targets", "states", "actions", "acquisitions", "downlinks", "outcomes", "windows", "theta"];
 
 const MONTHS = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
@@ -75,6 +75,7 @@ export class Episode {
     this.downlinksBy = this.sats.map(() => []);       // downlink rows of satellite k
     this.outcomeOf = new Map();                       // "sat|t_start" -> outcome row of that Image action
     this.stationWindowsBy = this.sats.map(() => []);  // ground-station windows of satellite k
+    this.theta = new Map();                           // round t -> true θ_t, one value per class (R5)
     this.tEnd = 0;                                    // latest simulated time seen
     this.summary = null;
     this.version = 0;                                 // bumps on every change (for caches)
@@ -113,6 +114,7 @@ export class Episode {
         if (r.type === "ground_station" && k !== undefined) this.stationWindowsBy[k].push(r);
         break;
       }
+      case "theta": this.theta.set(r.t, r.theta); break;
       default: return;                                // unknown table (newer schema): ignored
     }
     this.version++;

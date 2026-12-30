@@ -7,6 +7,7 @@ from collections.abc import Collection
 import numpy as np
 
 from eosol.config.models import ScenarioConfig
+from eosol.core.events import energy_fraction, priority_at
 from eosol.core.outcomes import QualityModel
 from eosol.core.plan import LastTask, Plan, RoundProblem
 from eosol.core.platform import SatelliteParams
@@ -32,15 +33,16 @@ class ProblemBuilder:
         self._quality = QualityModel(cfg.outcomes)
         self._memory = np.full(len(self.satellites), cfg.satellite.memory_budget)
         self._energy = np.full(len(self.satellites), cfg.satellite.energy_budget)
+        self._change, self._n_rounds = cfg.nonstationarity if cfg.features.nonstationarity else None, cfg.horizon.n_rounds
         self._last: list[LastTask | None] = [None] * len(self.satellites)
 
     def priority_at(self, t: int) -> np.ndarray:
         """ρ of every target in round ``t``."""
-        return self._priority
+        return priority_at(self._priority, self._cell, self._change, t)
 
     def energy_at(self, t: int) -> np.ndarray:
         """E^C of round ``t``, one per satellite."""
-        return self._energy
+        return self._energy * energy_fraction(self._change, t, self._n_rounds)
 
     def build(self, t: int, tasks: Collection[Task]) -> RoundProblem:
         """Problem of round ``t`` on the executable tasks of the catalogue."""
@@ -53,7 +55,7 @@ class ProblemBuilder:
         priority = self.priority_at(t)[p.target]
         return RoundProblem(
             t=t, n_classes=self._n_classes, satellites=self.satellites, memory_budget=self._memory.copy(),
-            energy_budget=self.energy_at(t).copy(), last=tuple(self._last), tasks=p, cell=self._cell[p.target], priority=priority,
+            energy_budget=self.energy_at(t), last=tuple(self._last), tasks=p, cell=self._cell[p.target], priority=priority,
             weight=self._quality.weight(priority, p.off_nadir_deg) if self._quality.cfg.quality_known else None,
         )
 

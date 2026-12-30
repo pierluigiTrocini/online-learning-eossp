@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 from eosol.config.models import ScenarioConfig
 from eosol.core.outcomes import OutcomeModel
-from eosol.core.theta import StationaryTheta, draw_theta
+from eosol.core.theta import make_theta
 from eosol.logging.events import EventSink
 from eosol.policies.demo import make_policy
 from eosol.policies.plans import make_plan_policy
@@ -29,7 +29,8 @@ __all__ = ["EpisodeStopped", "run_episode"]
 
 def make_outcomes(cfg: ScenarioConfig, seeds: SeedManager) -> OutcomeModel:
     """True outcome model of the scenario. Same seed, prior and K: same θ as the abstract level."""
-    return OutcomeModel(cfg.outcomes, seeds, StationaryTheta(draw_theta(cfg.outcomes, seeds, cfg.cells.n_classes)))
+    change = cfg.nonstationarity if cfg.features.nonstationarity else None
+    return OutcomeModel(cfg.outcomes, seeds, make_theta(cfg.outcomes, change, seeds, cfg.cells.n_classes, cfg.horizon.n_rounds))
 
 
 def run_episode(
