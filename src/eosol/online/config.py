@@ -42,13 +42,30 @@ class SyntheticInstance(_Strict):
         return self
 
 
+LearnerName = Literal["priority", "priority_quality", "random", "thompson", "ucb"]
+
+
 class OnlineConfig(_Strict):
-    """One experiment: how the instances are built and what runs on them."""
+    """One experiment: how the instances are built and what runs on them.
+
+    Every seed gives one instance, one θ and one realization of the outcomes, common to all
+    learners. The reference π* (``known_theta``) always runs and is not listed.
+    """
 
     schema_version: Literal[1] = 1
     name: str
+    n_seeds: int = Field(default=20, gt=0)
+    first_seed: int = Field(default=0, ge=0)
+    learners: list[LearnerName] = Field(default=["thompson", "ucb", "priority_quality", "priority", "random"], min_length=1)
+    oracle: Literal["greedy"] = Field(default="greedy", description="One oracle for every learner, π* included.")
     instance: SyntheticInstance
     outcomes: Outcomes = Outcomes()
+
+    @model_validator(mode="after")
+    def _unique_learners(self) -> OnlineConfig:
+        if len(set(self.learners)) != len(self.learners):
+            raise ValueError("learners must be unique")
+        return self
 
 
 def load_online_config(path: str | Path) -> OnlineConfig:

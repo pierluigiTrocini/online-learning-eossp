@@ -7,10 +7,6 @@ BSK-RL up to a given time, asking a policy for an action whenever a satellite ne
 
 from __future__ import annotations
 
-import platform
-import subprocess
-from importlib.metadata import version
-from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
@@ -19,11 +15,10 @@ from eosol.config.models import ScenarioConfig
 from eosol.geometry import R_EQ_M, ecef_to_latlon, min_elevation_for_off_nadir, off_nadir_deg
 from eosol.logging.events import EventSink
 from eosol.policies.demo import DemoPolicy, ground_station_visible
+from eosol.provenance import git_commit, package_versions
 from eosol.seeding import STREAMS, SeedManager
 from eosol.sim.builder import BuiltScenario
 from eosol.sim.satellites import ACTION_DOWNLINK, ACTION_IMAGE_OFFSET, in_eclipse, opportunity_object_id
-
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 #: Storage fraction above which a missed image is attributed to a full memory.
 _STORAGE_FULL = 0.999
@@ -31,14 +26,6 @@ _STORAGE_FULL = 0.999
 
 class EpisodeStopped(Exception):
     """Raised by an ``on_step`` callback to end the episode early (e.g. live restart)."""
-
-
-def _git_commit() -> str | None:
-    try:
-        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=_PROJECT_ROOT, capture_output=True, text=True, timeout=5)
-        return out.stdout.strip() or None if out.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError):
-        return None
 
 
 def rounded(x: float, nd: int = 6) -> float:
@@ -109,10 +96,8 @@ class EpisodeRecorder:
                 state_dt_s=cfg.simulation.state_dt_s,
                 max_off_nadir_deg=cfg.satellite.max_off_nadir_deg,
                 gs_min_elev_deg=cfg.ground.min_elev_deg,
-                versions=dict(
-                    python=platform.python_version(), bsk=version("bsk"), bsk_rl=version("bsk-rl"), eosol=version("eosol")
-                ),
-                git_commit=_git_commit(),
+                versions=package_versions("bsk", "bsk-rl", "eosol"),
+                git_commit=git_commit(),
             )
         )
         for t in built.targets:

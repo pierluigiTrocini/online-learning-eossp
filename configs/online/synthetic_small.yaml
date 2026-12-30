@@ -1,6 +1,9 @@
 # Abstract experiment on synthetic instances (no BSK-RL). Every value is neutral: none describes a real satellite.
 schema_version: 1
 name: synthetic_small
+n_seeds: 20                # one instance, one θ and one realization of the outcomes per seed
+learners: [thompson, ucb, priority_quality, priority, random]  # known_theta (π*) always runs
+oracle: greedy
 instance:
   n_satellites: 2
   n_classes: 8             # K: abstract classes

@@ -1,0 +1,101 @@
+"""Step B8 (plan 03, §9): regret, runner, tables and figure."""
+
+import csv
+import json
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from eosol.core.oracles import GreedyOracle
+from eosol.core.outcomes import OutcomeModel
+from eosol.core.theta import StationaryTheta, draw_theta
+from eosol.online.config import OnlineConfig, load_online_config
+from eosol.online.learners import KnownTheta
+from eosol.online.plots import plot_regret
+from eosol.online.regret import COLUMNS, cumulative, regret_rows, summarize
+from eosol.online.runner import run_episode, run_experiment, run_seed, write_results
+from eosol.online.synthetic import generate_instance
+from eosol.seeding import SeedManager
+
+BASE = load_online_config(Path(__file__).parents[2] / "configs" / "online" / "synthetic_small.yaml")
+
+
+def small(**kw) -> OnlineConfig:
+    """12 rounds and 10 arrivals per round."""
+    return BASE.model_copy(update={"instance": BASE.instance.model_copy(update={"n_rounds": 12, "arrivals_per_round": 10}), **kw})
+
+
+def test_scores_of_the_reference_have_zero_regret():
+    """A learner that copies the scores of π* has regret and pseudo-regret exactly 0 in every round."""
+    cfg, seeds = small(), SeedManager(0)
+    inst = generate_instance(cfg.instance, seeds)
+    model = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(draw_theta(cfg.outcomes, seeds, 8)))
+
+    class Copy(KnownTheta):
+        name = "copy"
+
+    ref, copy = (run_episode(inst, model, c(model), GreedyOracle()) for c in (KnownTheta, Copy))
+    rows = regret_rows(0, "copy", copy, ref)
+    assert len(rows) == 12 and all(r["regret"] == 0.0 and r["pseudo_regret"] == 0.0 for r in rows)
+    assert sum(r["reward"] for r in rows) > 0
+
+
+def test_same_seeds_same_tables(tmp_path):
+    for name in ("a", "b"):
+        write_results(run_experiment(small(), [0, 1]), tmp_path / name)
+    for f in ("rounds.csv", "seeds.json", "config.yaml"):
+        assert (tmp_path / "a" / f).read_bytes() == (tmp_path / "b" / f).read_bytes()
+
+
+def test_a_learner_does_not_change_the_others():
+    alone, _ = run_seed(small(learners=["thompson"]), 0, Counter())
+    together, _ = run_seed(small(learners=["random", "ucb", "thompson", "priority"]), 0, Counter())
+    assert [r for r in together if r["learner"] == "thompson"] == [r for r in alone if r["learner"] == "thompson"]
+
+
+def test_uncontrolled_rounds_are_excluded():
+    cfg, seeds = small(), SeedManager(0)
+    model = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(np.full(8, 0.5)))
+    ref = run_episode(generate_instance(cfg.instance, seeds), model, KnownTheta(model), GreedyOracle())
+    zero = [replace(r, reward=0.0, mean_reward=0.0, controlled=r.t != 3) for r in ref]
+    rows = regret_rows(0, "x", zero, [replace(r, controlled=r.t != 3) for r in ref])
+    assert rows[2]["regret"] == rows[2]["pseudo_regret"] == 0.0
+    assert rows[1]["pseudo_regret"] == ref[1].mean_reward > 0
+    with pytest.raises(ValueError, match="same rounds"):
+        regret_rows(0, "x", zero, ref)
+
+
+def test_cumulative_and_standard_error():
+    rows = [dict(seed=s, learner="x", t=t, regret=float(s), pseudo_regret=0.0, reward=1.0, n_visible=1, n_tasks=1, n_successes=1,
+                 n_duplicates=0, memory_use=0.2, energy_use=0.1) for s in (1, 3) for t in (1, 2)]
+    assert cumulative(rows, "x", "regret").tolist() == [[1.0, 2.0], [3.0, 6.0]]
+    assert summarize(rows)["x"]["regret"] == dict(mean=4.0, stderr=2.0)
+    assert summarize(rows[:2])["x"]["regret"] == dict(mean=2.0, stderr=None)
+
+
+@pytest.mark.parametrize("seeds, learners", [([0, 1], None), ([4], ["priority"])])
+def test_tiny_experiment_end_to_end(tmp_path, seeds, learners):
+    cfg = small(**({"learners": learners} if learners else {}))
+    res = run_experiment(cfg, seeds, tmp_path / "instances")
+    summary = write_results(res, tmp_path)
+    plot_regret(res, tmp_path / "regret.png")
+    with (tmp_path / "rounds.csv").open() as f:
+        table = list(csv.DictReader(f))
+    names = ["known_theta", *cfg.learners]
+    assert tuple(table[0]) == COLUMNS and len(table) == len(seeds) * 12 * len(names)
+    assert list(summary["learners"]) == names and summary["learners"]["known_theta"]["regret"]["mean"] == 0
+    assert max(s["max_memory_use"] for s in summary["learners"].values()) <= 1
+    assert (tmp_path / "regret.png").stat().st_size > 10_000
+    assert OnlineConfig.model_validate(__import__("yaml").safe_load((tmp_path / "config.yaml").read_text())) == cfg
+    assert set(json.loads((tmp_path / "meta.json").read_text())) == {"git_commit", "git_dirty", "versions", "seeds"}
+    assert len(list((tmp_path / "instances").iterdir())) == len(seeds)
+
+
+def test_low_competition_is_reported():
+    few = small(learners=["priority"])
+    few = few.model_copy(update={"instance": few.instance.model_copy(update={"arrivals_per_round": 4})})
+    assert "below 3" in run_experiment(few, [0]).summary()["competition_ratio"]["warning"]
+    assert run_experiment(small(learners=["priority"]), [0]).summary()["competition_ratio"]["warning"] is None

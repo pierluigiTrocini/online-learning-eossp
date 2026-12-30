@@ -253,9 +253,11 @@ source = { editable = "." }
 dependencies = [
     { name = "bsk" },
     { name = "bsk-rl" },
+    { name = "matplotlib" },
     { name = "numpy" },
     { name = "pydantic" },
     { name = "pyyaml" },
+    { name = "scipy" },
 ]
 
 [package.dev-dependencies]
@@ -267,9 +269,11 @@ dev = [
 requires-dist = [
     { name = "bsk", specifier = "==2.12.2" },
     { name = "bsk-rl", directory = "external/bsk_rl" },
+    { name = "matplotlib", specifier = "==3.10.9" },
     { name = "numpy", specifier = "==2.4.6" },
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pyyaml", specifier = "==6.0.4" },
+    { name = "scipy", specifier = "==1.18.1" },
 ]
 
 [package.metadata.requires-dev]

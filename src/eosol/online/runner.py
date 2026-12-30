@@ -1,0 +1,163 @@
+"""Experiment: seeds × learners, tables on disk.
+
+For every seed: one instance, one θ and one stream of outcomes. Each learner has its own
+environment, history and random generator, so adding a learner does not change the others.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import time
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from eosol.core.oracles import GreedyOracle, Oracle
+from eosol.core.outcomes import OutcomeModel
+from eosol.core.theta import StationaryTheta, draw_theta, prior_parameters
+from eosol.online.config import OnlineConfig
+from eosol.online.env import OnlineEnv, RoundResult
+from eosol.online.instance import MIN_COMPETITION, Instance, competition_ratio
+from eosol.online.learners import UCB, KnownTheta, Learner, Priority, PriorityQuality, RandomScores, ThompsonSampling
+from eosol.online.regret import COLUMNS, REFERENCE, REFERENCE_LABEL, regret_rows, summarize
+from eosol.online.synthetic import generate_instance
+from eosol.provenance import git_commit, git_dirty, package_versions
+from eosol.seeding import SeedManager
+
+NOTES = [
+    f"Regret is measured against π* = '{REFERENCE_LABEL}'. π* is myopic and uses the same greedy oracle: it is not an upper bound and the regret may be negative.",
+    "The approximation ratio α of the greedy oracle has not been estimated: these values are not an α-regret (A24).",
+    "Conclusions hold for the abstract model, not for a real satellite.",
+]
+
+
+def make_learner(name: str, cfg: OnlineConfig, n_classes: int, seeds: SeedManager) -> Learner:
+    """Learner ``name``, with its own generator of the ``policy`` stream. π* is not built here."""
+    if name == "priority":
+        return Priority()
+    if name == "priority_quality":
+        return PriorityQuality()
+    if name == "random":
+        return RandomScores(seeds.generator_for("policy", name))
+    if name == "thompson":
+        return ThompsonSampling(*prior_parameters(cfg.outcomes, n_classes), seeds.generator_for("policy", name))
+    if name == "ucb":
+        return UCB(n_classes)
+    raise ValueError(f"unknown learner {name!r}")
+
+
+def run_episode(instance: Instance, outcomes: OutcomeModel, learner: Learner, oracle: Oracle, timing: Counter | None = None) -> list[RoundResult]:
+    """One episode of ``learner``: the protocol of §6.1, one result per round."""
+    env, results, timing = OnlineEnv(instance, outcomes), [], Counter() if timing is None else timing
+    for t in range(1, instance.meta.n_rounds + 1):
+        c0 = time.perf_counter()
+        feedback = env.deliver(t)
+        c1 = time.perf_counter()
+        learner.update(feedback)
+        c2 = time.perf_counter()
+        problem = env.problem(t)
+        c3 = time.perf_counter()
+        scores = learner.select(problem)
+        c4 = time.perf_counter()
+        plan = oracle.solve(scores, problem)
+        c5 = time.perf_counter()
+        results.append(env.execute(plan))
+        c6 = time.perf_counter()
+        timing.update(learner=c2 - c1 + c4 - c3, oracle=c5 - c4, environment=c1 - c0 + c3 - c2 + c6 - c5)
+    return results
+
+
+@dataclass
+class Results:
+    """Rows of every seed and learner, plus one record per seed."""
+
+    config: OnlineConfig
+    seeds: list[int]
+    rows: list[dict]
+    per_seed: list[dict]
+    timing: Counter  # [s], over all seeds
+
+    def summary(self) -> dict:
+        ratio = float(np.mean([s["competition_ratio"] for s in self.per_seed]))
+        n_learners = len(self.config.learners) + 1
+        episodes = len(self.seeds) * self.config.instance.n_rounds
+        return dict(
+            name=self.config.name, n_seeds=len(self.seeds), seeds=self.seeds, n_rounds=self.config.instance.n_rounds,
+            reference=dict(learner=REFERENCE, label=REFERENCE_LABEL),
+            learners=summarize(self.rows),
+            competition_ratio=dict(
+                instance=round(ratio, 3), along_reference=round(float(np.mean([s["competition_along_reference"] for s in self.per_seed])), 3),
+                warning=f"below {MIN_COMPETITION:g}: almost everything visible is photographed, there is little to learn" if ratio < MIN_COMPETITION else None,
+            ),
+            timing=dict(
+                generation_ms_per_round=round(1e3 * self.timing["generation"] / episodes, 3),
+                **{f"{k}_ms_per_round_and_learner": round(1e3 * self.timing[k] / episodes / n_learners, 3) for k in ("environment", "learner", "oracle")},
+                total_s=round(sum(self.timing.values()), 2),
+            ),
+            notes=NOTES,
+        )
+
+
+def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path | None = None) -> tuple[list[dict], dict]:
+    """π* and every learner of the config on the realization ``seed``."""
+    seeds, c0 = SeedManager(seed), time.perf_counter()
+    inst = generate_instance(cfg.instance, seeds, cfg.name)
+    timing["generation"] += time.perf_counter() - c0
+    if instance_dir is not None:
+        inst.save(instance_dir / f"seed{seed:03d}")
+    k = inst.meta.n_classes
+    theta = draw_theta(cfg.outcomes, seeds, k)
+    model, oracle = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(theta)), GreedyOracle()
+    reference = run_episode(inst, model, KnownTheta(model), oracle, timing)
+    rows = regret_rows(seed, REFERENCE, reference, reference)
+    for name in cfg.learners:
+        rows += regret_rows(seed, name, run_episode(inst, model, make_learner(name, cfg, k, seeds), oracle, timing), reference)
+    ratio = competition_ratio(inst)
+    visible = [len(np.unique(p.target)) for p in inst.rounds]
+    capacity = np.mean(visible) / ratio if ratio else np.inf  # images per round
+    info = dict(
+        seed=seed, theta=[round(float(x), 6) for x in theta], n_targets=len(inst.targets), n_tasks=sum(len(p) for p in inst.rounds),
+        competition_ratio=round(ratio, 4), competition_along_reference=round(float(np.mean([r.n_visible for r in reference]) / capacity), 4),
+    )
+    return rows, info
+
+
+def run_experiment(cfg: OnlineConfig, seeds: Sequence[int], instance_dir: Path | None = None, progress=None) -> Results:
+    """Run every seed in sequence. ``progress`` is called with each finished seed."""
+    rows, per_seed, timing = [], [], Counter()
+    for seed in seeds:
+        r, info = run_seed(cfg, seed, timing, instance_dir)
+        rows += r
+        per_seed.append(info)
+        if progress is not None:
+            progress(seed)
+    return Results(cfg, list(seeds), rows, per_seed, timing)
+
+
+def _cell(x) -> str:
+    return str(int(x)) if isinstance(x, (bool, np.bool_)) else f"{x:.9g}" if isinstance(x, float) else str(x)
+
+
+def write_results(res: Results, folder: str | Path) -> dict:
+    """Write ``config.yaml``, ``meta.json``, ``rounds.csv``, ``seeds.json`` and ``summary.json``.
+
+    ``rounds.csv`` and ``seeds.json`` depend only on config and seeds; times are in the summary.
+    """
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "config.yaml").write_text(yaml.safe_dump(res.config.model_dump(mode="json"), sort_keys=False), encoding="utf-8")
+    meta = dict(git_commit=git_commit(), git_dirty=git_dirty(), versions=package_versions("numpy", "scipy", "matplotlib", "eosol"), seeds=res.seeds)
+    (folder / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    with (folder / "rounds.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(COLUMNS)
+        w.writerows([_cell(r[c]) for c in COLUMNS] for r in res.rows)
+    (folder / "seeds.json").write_text(json.dumps(res.per_seed, indent=1), encoding="utf-8")
+    summary = res.summary()
+    (folder / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    return summary

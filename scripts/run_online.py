@@ -1,0 +1,50 @@
+"""Run an abstract experiment (no BSK-RL) and write tables and regret plot.
+
+Example:
+    uv run python scripts/run_online.py --config configs/online/synthetic_small.yaml --seeds 20
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from eosol.online.config import load_online_config
+from eosol.online.plots import plot_regret
+from eosol.online.runner import run_experiment, write_results
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--config", required=True, type=Path)
+    p.add_argument("--seeds", type=int, default=None, help="number of seeds (default: the config's)")
+    p.add_argument("--first-seed", type=int, default=None)
+    p.add_argument("--out", type=Path, default=None, help="folder (default: outputs/online/<name>-<date and time>)")
+    p.add_argument("--save-instances", action="store_true", help="also write the instances (they can be regenerated from the seed)")
+    args = p.parse_args()
+
+    cfg = load_online_config(args.config)
+    first = cfg.first_seed if args.first_seed is None else args.first_seed
+    seeds = range(first, first + (args.seeds or cfg.n_seeds))
+    out = args.out or Path("outputs/online") / f"{cfg.name}-{datetime.now():%Y%m%d-%H%M%S}"
+    res = run_experiment(cfg, seeds, out / "instances" if args.save_instances else None, lambda s: print(f"seed {s} done", file=sys.stderr))
+    summary = write_results(res, out)
+    plot_regret(res, out / "regret.png")
+
+    print(f"{'learner':<18}{'reward':>16}{'regret':>16}{'pseudo-regret':>18}")
+    for name, s in summary["learners"].items():
+        cells = [f"{s[c]['mean']:.1f} ± {s[c]['stderr']:.1f}" if s[c]["stderr"] is not None else f"{s[c]['mean']:.1f}" for c in ("reward", "regret", "pseudo_regret")]
+        print(f"{name:<18}{cells[0]:>16}{cells[1]:>16}{cells[2]:>18}")
+    ratio = summary["competition_ratio"]
+    print(f"competition ratio: {ratio['instance']} (along π*: {ratio['along_reference']})")
+    if ratio["warning"]:
+        print(f"WARNING: competition ratio {ratio['warning']}", file=sys.stderr)
+    print(f"times: {summary['timing']}")
+    print(*(f"note: {n}" for n in summary["notes"]), sep="\n")
+    print(f"results: {out}")
+
+
+if __name__ == "__main__":
+    main()
