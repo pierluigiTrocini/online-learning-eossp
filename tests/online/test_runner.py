@@ -126,6 +126,23 @@ def test_the_exact_oracle_runs_the_whole_experiment():
     assert s["reference"]["label"] == "known θ, milp oracle" and not any("greedy" in x or "α" in x for x in s["notes"])
 
 
+def test_problems_not_proven_optimal_are_counted():
+    """Plans of the learners and comparison plans x* separately; emergency rounds are not solved."""
+    def run(limit, arrivals):
+        inst = BASE.instance.model_copy(update={"n_rounds": 5, "arrivals_per_round": arrivals})
+        return run_experiment(small(learners=specs("ucb", "random"), oracle=MilpSpec(time_limit_s=limit), instance=inst, emergency=Emergency(rounds=[2])), [0, 1])
+
+    expected = dict(plans=2 * 4 * 3, plans_not_proven=0, comparisons=2 * 4 * 2, comparisons_not_proven=0)
+    assert run(30, 4).summary()["optimality"] == expected
+    res = run(1e-3, 24)
+    o = res.summary()["optimality"]
+    assert (o["plans"], o["comparisons"]) == (expected["plans"], expected["comparisons"])
+    assert o["plans_not_proven"] == sum(r["controlled"] and r["certified_ratio"] < 1 for r in res.rows) > 0
+    assert 0 < o["comparisons_not_proven"] <= o["comparisons"]
+    greedy = run_experiment(small(learners=specs("ucb")), [0])
+    assert "optimality" not in greedy.summary() and "oracle" not in greedy.per_seed[0]
+
+
 def test_a_label_does_not_change_the_results():
     """Two learners of one kind in the same experiment, and random numbers that ignore the label."""
     a, b = ThompsonLearner(label="a", window=8), ThompsonLearner(label="b", window=8)

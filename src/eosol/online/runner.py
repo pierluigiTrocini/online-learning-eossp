@@ -183,8 +183,13 @@ class Results:
             out["reference_not_proven"] = sum(s["exact_not_proven"] for s in self.per_seed)
         return out
 
+    def optimality(self) -> dict | None:
+        """Problems solved by the MILP oracle, and those not proven optimal in time; None with the greedy."""
+        counts = [s["oracle"] for s in self.per_seed if "oracle" in s]
+        return {k: sum(x[k] for x in counts) for k in counts[0]} if counts else None
+
     def summary(self) -> dict:
-        exact = self.exact_summary()
+        exact, optimality = self.exact_summary(), self.optimality()
         ratio = float(np.mean([s["competition_ratio"] for s in self.per_seed]))
         n_learners = len(self.config.learners) + (not self.config.exact.alpha_rounds)  # π* is timed only without exact rounds
         episodes = len(self.seeds) * self.config.instance.n_rounds
@@ -201,7 +206,7 @@ class Results:
                 **{f"{k}_ms_per_round_and_learner": round(1e3 * self.timing[k] / episodes / n_learners, 3) for k in ("environment", "learner", "oracle", "benchmark")},
                 total_s=round(sum(self.timing.values()), 2), wall_s=round(self.wall_s, 2), processes=self.processes, seeds_reused=self.n_reused,
             ),
-            exact=exact,
+            exact=exact, **(dict(optimality=optimality) if optimality else {}),
             notes=notes(self.config, bool(exact and "alpha" in exact)),
         )
 
@@ -277,6 +282,14 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
         info["alpha"] = sampler.samples
     if cfg.exact.reference:
         info["exact_not_proven"] = exact.n_unproven
+    if isinstance(oracle, MilpOracle):
+        decided = [r for r in rows if r["controlled"] and r["learner"] != EXACT_REFERENCE]
+        unproven = sum(r["certified_ratio"] < 1 for r in decided)
+        # the other problems are those of x*; for π* it is the plan itself and nothing is solved again
+        info["oracle"] = dict(
+            plans=len(decided), plans_not_proven=unproven,
+            comparisons=oracle.n_solved - len(decided), comparisons_not_proven=oracle.n_unproven - unproven,
+        )
     if cfg.exact.clairvoyant:
         best = clairvoyant(inst, model, channel.rounds if channel is not None else frozenset(), cfg.exact.time_limit_s)
         info["clairvoyant"] = dict(value=round(best.value, 6), bound=round(best.bound, 6), optimal=best.optimal)

@@ -192,15 +192,16 @@ class MilpOracle:
             s, p, np.zeros(len(p), dtype=int), problem.satellites, problem.last,
             problem.memory_budget[:, None], problem.energy_budget[:, None], self.time_limit_s, self.gap,
         )
-        self.n_solved += 1
-        self.n_unproven += not res.optimal
         plans = [Plan(tuple(tuple(p.task_id[n] for n in path) for path in res.paths))] if res.paths is not None else []
         if not res.optimal:
             plans.append(GreedyOracle().solve(s, problem))
         plan = max(plans, key=lambda x: plan_value(s, problem, x))
         value = plan_value(s, problem, plan)
         bound = res.bound if res.optimal else min(res.bound, quick_upper_bound(s, problem))
-        return Solution(plan, value, max(bound, value), res.optimal)
+        optimal = res.optimal or value >= bound  # also proven when the plan reaches the quick bound
+        self.n_solved += 1
+        self.n_unproven += not optimal
+        return Solution(plan, value, max(bound, value), optimal)
 
 
 def make_oracle(spec: OracleSpec) -> Oracle:

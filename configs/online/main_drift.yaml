@@ -1,0 +1,43 @@
+# Main experiment: wide_drift with the exact oracle. About 45 minutes per seed; run it with --processes.
+schema_version: 2
+name: main_drift
+n_seeds: 20                # one instance, one θ and one realization of the outcomes per seed
+learners:                  # known_theta (π*) always runs; W and ξ tuned on the seeds 1000-1019 (scripts/tune_learners.py)
+  - {label: ucb_window,       kind: ucb,      window: 40,   xi: 0.1}
+  - {label: ucb_window_xi15,  kind: ucb,      window: 40,   xi: 1.5}  # not tuned: a reference with a wide bonus
+  - {label: ts_window,        kind: thompson, window: 80}
+  - {label: ucb_no_window,    kind: ucb,      window: null, xi: 0.2}
+  - {label: priority_quality, kind: priority_quality}
+oracle: {kind: milp, time_limit_s: 60}  # optimal plans, for every learner and for π*
+instance:
+  n_satellites: 6          # J: about 40·30/72 observations per class in 40 rounds
+  n_classes: 72            # K: as many as the cells of 30 degrees (A6)
+  n_rounds: 200            # H
+  period_s: 5615           # Π
+  lit_s: 2800
+  cells_per_pass: 8
+  p_visible: 0.5
+  arrivals_per_round: 60   # more than 5 visible targets per image of capacity
+  lifetime_rounds: 10      # deadline b_i, 10 rounds after the arrival
+  altitude_km: 450
+  ground_speed_km_s: 7.06
+  delta_s: 20              # δ: half the tasks of 10 s, for the exact oracle
+  satellite:
+    observation_s: 10      # d_p
+    memory_budget: 5       # M^C [images]
+    memory_rate: 0.1       # M^I [images/s]: one image per observation
+    energy_budget: 100.0e+3  # E^C [J]
+    imaging_power_w: 30    # E^I
+    slew_power_w: 30       # E^M
+    max_off_nadir_deg: 45
+    slew: {omega_max_deg_s: 1.9, alpha_max_deg_s2: 3.5, settle_s: 50, margin_s: 0}  # (A2), provisional
+outcomes:
+  nu: 0.9                  # ξ ~ Beta(κν, κ(1−ν))
+  kappa: 50
+  noise: beta
+  q_acc: 0                 # (A27): clear sky is enough
+  quality_known: true
+  prior_alpha: 1           # θ_c ~ Beta(1, 1), uniform
+  prior_beta: 1
+max_delay_rounds: 3        # δ_max (A15): δ_p uniform in 0..3
+nonstationarity: {theta: drift, variation_budget: 9.0, drift_step: 0.2}  # V_H bounds the fastest class: with 72 classes 9.0 moves each one as 5.0 does with 8

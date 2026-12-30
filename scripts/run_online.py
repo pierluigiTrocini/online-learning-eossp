@@ -60,6 +60,9 @@ def main() -> None:
     print(f"competition ratio: {ratio['instance']} (along π*: {ratio['along_reference']})")
     if ratio["warning"]:
         print(f"WARNING: competition ratio {ratio['warning']}", file=sys.stderr)
+    if "optimality" in summary:
+        o = summary["optimality"]
+        print(f"not proven optimal: {o['plans_not_proven']} of {o['plans']} plans, {o['comparisons_not_proven']} of {o['comparisons']} comparison plans x*")
     exact = summary["exact"] or {}
     if "alpha" in exact:
         a = exact["alpha"]

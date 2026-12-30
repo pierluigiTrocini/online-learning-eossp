@@ -49,6 +49,14 @@ def test_the_wide_files_agree():
         assert (x.nonstationarity is None) == (kind == "stationary") and x.instance.n_classes == 72
 
 
+@pytest.mark.parametrize("kind", ["stationary", "piecewise", "drift"])
+def test_the_main_experiment_differs_only_in_the_oracle(kind):
+    main, wide = (load_online_config(CONFIGS / f"{x}_{kind}.yaml") for x in ("main", "wide"))
+    assert (main.oracle.kind, main.oracle.time_limit_s, wide.oracle.kind) == ("milp", 60, "greedy")
+    assert main.model_copy(update={"name": wide.name, "oracle": wide.oracle}) == wide
+    assert (main.first_seed, main.n_seeds, main.instance.n_rounds) == (0, 20, 200)
+
+
 @pytest.mark.parametrize("learners, message", [
     (["ucb"], "valid dictionary|Unable to extract"),
     ([dict(kind="ucb", label="a", window=40)], "xi"),
