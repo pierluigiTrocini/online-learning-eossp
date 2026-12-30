@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from eosol.core.emergency import EmergencyChannel
+from eosol.core.learners import KnownTheta
 from eosol.core.oracles import GreedyOracle
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.tasks import target_of
@@ -15,7 +16,6 @@ from eosol.core.theta import StationaryTheta, make_theta
 from eosol.online.config import OnlineConfig, load_online_config
 from eosol.online.env import TaskDelay
 from eosol.online.instance import Instance, same_instance, with_changes
-from eosol.online.learners import KnownTheta
 from eosol.online.regret import regret_rows
 from eosol.online.runner import run_episode, run_experiment, run_seed
 from eosol.online.synthetic import generate_instance

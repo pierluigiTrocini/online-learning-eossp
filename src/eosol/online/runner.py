@@ -18,6 +18,7 @@ import numpy as np
 import yaml
 
 from eosol.core.emergency import EmergencyChannel
+from eosol.core.learners import UCB, KnownTheta, Learner, Priority, PriorityQuality, RandomScores, ThompsonSampling
 from eosol.core.milp import MilpOracle
 from eosol.core.oracles import GreedyOracle, Oracle, dp_upper_bound, plan_value
 from eosol.core.outcomes import OutcomeModel
@@ -27,7 +28,6 @@ from eosol.online.clairvoyant import clairvoyant
 from eosol.online.config import OnlineConfig, StoredInstances
 from eosol.online.env import OnlineEnv, RoundResult, TaskDelay
 from eosol.online.instance import MIN_COMPETITION, Instance, competition_ratio, with_changes
-from eosol.online.learners import UCB, KnownTheta, Learner, Priority, PriorityQuality, RandomScores, ThompsonSampling
 from eosol.online.regret import COLUMNS, EXACT_REFERENCE, REFERENCE, REFERENCE_LABEL, alpha_regret, mean_and_stderr, regret_rows, summarize
 from eosol.online.synthetic import generate_instance
 from eosol.provenance import git_commit, git_dirty, package_versions

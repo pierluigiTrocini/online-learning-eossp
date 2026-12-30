@@ -31,8 +31,8 @@ A bridge extracts abstract instances (tasks, geometry, requests, budgets) from B
 ```
 ├── src/eosol/
 │   ├── config/        # scenario YAML loading and validation (pydantic)
-│   ├── core/          # model shared by the two layers, without BSK-RL: tasks, transitions, plans, oracles, outcomes
-│   ├── online/        # abstract layer: instances, synthetic generator, environment, learners, regret
+│   ├── core/          # model shared by the two layers, without BSK-RL: tasks, transitions, plans, oracles, outcomes, learners
+│   ├── online/        # abstract layer: instances, synthetic generator, environment, experiments, regret
 │   ├── sim/           # BSK-RL environment: orbits, satellites, rounds, task catalogue, plan executor, episode loop
 │   ├── bridge/        # instance extraction and physical validation: the only package that imports both sim and online
 │   ├── policies/      # demo policies (greedy, random), action by action or as joint plans

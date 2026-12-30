@@ -5,9 +5,9 @@ import pytest
 from problems import problem
 
 from eosol.config.models import Outcomes
+from eosol.core.learners import UCB, KnownTheta, Priority, PriorityQuality, RandomScores, ThompsonSampling
 from eosol.core.outcomes import NOT_EXECUTED, OBSERVED, Feedback, OutcomeModel, QualityModel
 from eosol.core.theta import StationaryTheta
-from eosol.online.learners import UCB, KnownTheta, Priority, PriorityQuality, RandomScores, ThompsonSampling
 from eosol.seeding import SeedManager
 
 THETA = np.array([0.9, 0.5, 0.1, 0.3])

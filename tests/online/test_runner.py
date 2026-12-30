@@ -13,11 +13,11 @@ import pytest
 from problems import short_rounds
 
 from eosol.config.models import Emergency
+from eosol.core.learners import KnownTheta
 from eosol.core.oracles import EnumerationOracle, GreedyOracle
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.theta import StationaryTheta, draw_theta
 from eosol.online.config import Exact, OnlineConfig, load_online_config
-from eosol.online.learners import KnownTheta
 from eosol.online.plots import plot_regret
 from eosol.online.regret import COLUMNS, cumulative, regret_rows, summarize
 from eosol.online.runner import make_learner, run_episode, run_experiment, run_seed, write_results

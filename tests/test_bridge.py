@@ -145,4 +145,6 @@ def test_only_the_bridge_knows_both_levels():
     text = lambda d: "".join(f.read_text() for f in (src / d).rglob("*.py"))  # noqa: E731
     assert "eosol.online" not in "".join(line for line in text("sim").splitlines() if "import" in line)
     assert "eosol.sim" not in "".join(line for line in text("online").splitlines() if "import" in line)
+    core = [line for line in text("core").splitlines() if "import" in line]
+    assert core and not any(f"eosol.{d}" in line for line in core for d in ("online", "sim", "bridge"))
     assert "import" in text("bridge") and "eosol.sim" in text("bridge") and "eosol.online" in text("bridge")

@@ -18,10 +18,10 @@ from pathlib import Path
 
 import numpy as np
 
+from eosol.core.learners import KnownTheta
 from eosol.core.oracles import GreedyOracle
 from eosol.online.config import OnlineConfig, load_online_config
 from eosol.online.in_flight import Attempt, LostTargets, lost_targets
-from eosol.online.learners import KnownTheta
 from eosol.online.regret import REFERENCE, mean_and_stderr
 from eosol.online.runner import make_learner, make_world, run_episode
 from eosol.provenance import git_commit, git_dirty

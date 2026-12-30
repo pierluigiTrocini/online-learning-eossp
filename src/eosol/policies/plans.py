@@ -1,7 +1,7 @@
 """Demonstration policies that return a joint plan (``features.joint_plan``).
 
 Same names as the demo policies, but the action is a whole plan: scores for the common greedy
-oracle. They are not regret baselines; the learners live in :mod:`eosol.online`.
+oracle. They are not regret baselines; the learners live in :mod:`eosol.core.learners`.
 """
 
 from __future__ import annotations
