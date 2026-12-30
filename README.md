@@ -43,7 +43,7 @@ A bridge extracts abstract instances (tasks, geometry, requests, budgets) from B
 │   └── geometry.py
 ├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests), walker_4sat_full
 ├── configs/online/    # abstract experiments
-├── scripts/           # run_online.py, run_episode.py, extract_instances.py, validate_plans.py, check_episode.py, calibrate_slew.py, build_basemap.py
+├── scripts/           # run_online.py, compare_in_flight.py, run_episode.py, extract_instances.py, validate_plans.py, check_episode.py, calibrate_slew.py, build_basemap.py
 ├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
 ├── external/bsk_rl/   # BSK-RL git submodule, pinned at tag v1.3.12 (not modified)
 ├── runs/              # episode logs
@@ -131,7 +131,7 @@ The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row 
 
 Two regrets are reported. The trajectory regret (`pseudo_regret`) compares a learner with π* along its own history. The per-round regret compares each plan with the plan of the same oracle for the true mean rewards, on the same problem the learner had to solve; `per_round_regret: false` skips it.
 
-A target photographed in a round is not available again until its feedback arrives. `allow_in_flight: true` removes this rule, to measure what it costs.
+A target photographed in a round is not available again until its feedback arrives. `allow_in_flight: true` removes this rule; `scripts/compare_in_flight.py` compares the rewards with and without it.
 
 `configs/online/synthetic_full.yaml` adds delayed feedback, a θ that changes three times, a priority event, a loss of the energy budget and emergency rounds.
 
