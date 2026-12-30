@@ -29,6 +29,7 @@ STREAMS: tuple[str, ...] = (
     "bsk",
     "instance",
     "theta",
+    "delays",
 )
 
 

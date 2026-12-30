@@ -21,6 +21,17 @@ import numpy as np
 from eosol.core.outcomes import OBSERVED, Feedback, OutcomeModel
 from eosol.core.plan import LastTask, Plan, RoundProblem, plan_consumption, validate_plan
 from eosol.online.instance import Instance
+from eosol.seeding import SeedManager
+
+
+class TaskDelay:
+    """δ_p of (A15): uniform in 0..δ_max, a function of seed and task id only (exogenous, H9)."""
+
+    def __init__(self, seeds: SeedManager, max_delay: int) -> None:
+        self._seeds, self.max_delay = seeds, max_delay
+
+    def __call__(self, task_id: str) -> int:
+        return int(self._seeds.uniform_for("delays", task_id) * (self.max_delay + 1)) if self.max_delay else 0
 
 
 @dataclass(frozen=True)

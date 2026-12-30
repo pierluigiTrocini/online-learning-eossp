@@ -60,6 +60,7 @@ class OnlineConfig(_Strict):
     oracle: Literal["greedy"] = Field(default="greedy", description="One oracle for every learner, π* included.")
     instance: SyntheticInstance
     outcomes: Outcomes = Outcomes()
+    max_delay_rounds: int = Field(default=0, ge=0, description="δ_max (A15). δ_p is uniform in 0..δ_max and depends only on the task.")
 
     @model_validator(mode="after")
     def _unique_learners(self) -> OnlineConfig:

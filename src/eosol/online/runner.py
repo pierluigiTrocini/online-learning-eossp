@@ -10,7 +10,7 @@ import csv
 import json
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,7 +21,7 @@ from eosol.core.oracles import GreedyOracle, Oracle
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.theta import StationaryTheta, draw_theta, prior_parameters
 from eosol.online.config import OnlineConfig
-from eosol.online.env import OnlineEnv, RoundResult
+from eosol.online.env import OnlineEnv, RoundResult, TaskDelay
 from eosol.online.instance import MIN_COMPETITION, Instance, competition_ratio
 from eosol.online.learners import UCB, KnownTheta, Learner, Priority, PriorityQuality, RandomScores, ThompsonSampling
 from eosol.online.regret import COLUMNS, REFERENCE, REFERENCE_LABEL, regret_rows, summarize
@@ -51,9 +51,21 @@ def make_learner(name: str, cfg: OnlineConfig, n_classes: int, seeds: SeedManage
     raise ValueError(f"unknown learner {name!r}")
 
 
-def run_episode(instance: Instance, outcomes: OutcomeModel, learner: Learner, oracle: Oracle, timing: Counter | None = None) -> list[RoundResult]:
-    """One episode of ``learner``: the protocol of §6.1, one result per round."""
-    env, results, timing = OnlineEnv(instance, outcomes), [], Counter() if timing is None else timing
+def run_episode(
+    instance: Instance, outcomes: OutcomeModel, learner: Learner, oracle: Oracle, timing: Counter | None = None,
+    delay: Callable[[str], int] | None = None,
+) -> list[RoundResult]:
+    """One episode of ``learner``: the protocol of §6.1, one result per round.
+
+    Args:
+        instance: Instance of the seed.
+        outcomes: True outcome model.
+        learner: Fresh learner.
+        oracle: Oracle common to every learner.
+        timing: Counter of the time [s] spent by learner, oracle and environment.
+        delay: δ_p of a task, in rounds; none = 0.
+    """
+    env, results, timing = OnlineEnv(instance, outcomes, delay), [], Counter() if timing is None else timing
     for t in range(1, instance.meta.n_rounds + 1):
         c0 = time.perf_counter()
         feedback = env.deliver(t)
@@ -113,10 +125,11 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
     k = inst.meta.n_classes
     theta = draw_theta(cfg.outcomes, seeds, k)
     model, oracle = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(theta)), GreedyOracle()
-    reference = run_episode(inst, model, KnownTheta(model), oracle, timing)
+    common = dict(timing=timing, delay=TaskDelay(seeds, cfg.max_delay_rounds))
+    reference = run_episode(inst, model, KnownTheta(model), oracle, **common)
     rows = regret_rows(seed, REFERENCE, reference, reference)
     for name in cfg.learners:
-        rows += regret_rows(seed, name, run_episode(inst, model, make_learner(name, cfg, k, seeds), oracle, timing), reference)
+        rows += regret_rows(seed, name, run_episode(inst, model, make_learner(name, cfg, k, seeds), oracle, **common), reference)
     ratio = competition_ratio(inst)
     visible = [len(np.unique(p.target)) for p in inst.rounds]
     capacity = np.mean(visible) / ratio if ratio else np.inf  # images per round
