@@ -2,6 +2,8 @@
 
 import csv
 import json
+import subprocess
+import sys
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
@@ -99,3 +101,17 @@ def test_low_competition_is_reported():
     few = few.model_copy(update={"instance": few.instance.model_copy(update={"arrivals_per_round": 4})})
     assert "below 3" in run_experiment(few, [0]).summary()["competition_ratio"]["warning"]
     assert run_experiment(small(learners=["priority"]), [0]).summary()["competition_ratio"]["warning"] is None
+
+
+def test_command_runs_without_bsk_rl(tmp_path):
+    """The whole command, from the YAML to the figure, with BSK-RL and Basilisk blocked."""
+    root = Path(__file__).parents[2]
+    (tmp_path / "tiny.yaml").write_text((root / "configs/online/synthetic_small.yaml").read_text().replace("n_rounds: 200", "n_rounds: 5"))
+    code = (
+        "import sys, runpy; sys.modules['bsk_rl'] = sys.modules['Basilisk'] = None\n"
+        f"sys.argv = ['run_online.py', '--config', {str(tmp_path / 'tiny.yaml')!r}, '--seeds', '2', '--out', {str(tmp_path / 'out')!r}]\n"
+        f"runpy.run_path({str(root / 'scripts/run_online.py')!r}, run_name='__main__')"
+    )
+    out = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True).stdout
+    assert "not an upper bound" in out
+    assert {f.name for f in (tmp_path / "out").iterdir()} == {"config.yaml", "meta.json", "rounds.csv", "seeds.json", "summary.json", "regret.png"}

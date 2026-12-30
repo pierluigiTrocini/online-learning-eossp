@@ -17,13 +17,13 @@ The project produces two things:
    - regret is measured against the policy that knows the true parameters (π*).
 2. **A framework** to implement, test and compare those algorithms on reproducible scenarios.
 
-**Current status:** the simulator layer and the web viewer are working. The problem adaptation, the abstract environment, the combinatorial oracle, the learners and the regret benchmarks are still to be built.
+**Current status:** the simulator layer, the web viewer and a minimal abstract layer are working: synthetic instances, greedy oracle, online environment, reference and test learners, regret. Joint plans with ground reward in the simulator and the bridge between the two layers are still to be built. Thompson Sampling and UCB are included only to exercise the pipeline.
 
 ## Architecture
 
 The design has two layers:
 
-- **Abstract layer**: where the learning algorithms run. It follows the formulation and does not depend on BSK-RL *(to be built)*.
+- **Abstract layer**: where the learning algorithms run. It follows the formulation and does not depend on BSK-RL.
 - **Physical layer**: [BSK-RL](https://github.com/AVSLab/bsk_rl) on top of Basilisk, used as the physical simulator and as the validator of the abstract layer.
 
 A bridge will extract abstract instances (tasks, transition times, consumption) from BSK-RL scenarios. Only the bridge will know both layers.
@@ -31,18 +31,22 @@ A bridge will extract abstract instances (tasks, transition times, consumption) 
 ```
 ├── src/eosol/
 │   ├── config/        # scenario YAML loading and validation (pydantic)
-│   ├── core/          # model code without BSK-RL: cells, targets and request arrivals
+│   ├── core/          # model shared by the two layers, without BSK-RL: tasks, transitions, plans, oracles, outcomes
+│   ├── online/        # abstract layer: instances, synthetic generator, environment, learners, regret
 │   ├── sim/           # BSK-RL environment: orbits, satellites, rounds, task catalogue, episode loop
 │   ├── policies/      # demo policies (greedy, random)
 │   ├── logging/       # event sink and JSON Lines episode logs
 │   ├── live/          # live server (Server-Sent Events, standard library only)
+│   ├── provenance.py  # git commit and package versions of a result
 │   ├── seeding.py     # SeedManager: independent random streams derived from one seed
 │   └── geometry.py
 ├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests)
-├── scripts/           # run_episode.py, check_episode.py, build_basemap.py
+├── configs/online/    # abstract experiments
+├── scripts/           # run_online.py, run_episode.py, check_episode.py, build_basemap.py
 ├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
 ├── external/bsk_rl/   # BSK-RL git submodule, pinned at tag v1.3.12 (not modified)
 ├── runs/              # episode logs
+├── outputs/online/    # results of the abstract experiments
 └── tests/             # pytest suite
 ```
 
@@ -113,6 +117,16 @@ uv run python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.
 | `--out` | output folder (default `runs/<name>-s<seed>-<policy>`) |
 
 Each run folder holds `meta.json`, `summary.json`, `timing.json` and JSON Lines files for actions, acquisitions, outcomes, downlinks, states, targets and visibility windows.
+
+### Abstract experiments
+
+One command generates the instances, runs every learner on every seed and writes tables and regret plot. BSK-RL is not used.
+
+```bash
+uv run python scripts/run_online.py --config configs/online/synthetic_small.yaml --seeds 20
+```
+
+The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row per seed, learner and round), `seeds.json`, `summary.json`, `regret.png`, the resolved `config.yaml` and `meta.json` (versions and git commit). The reference π* knows θ but is myopic and uses the same greedy oracle as the learners, so it is not an upper bound and the regret may be negative.
 
 ## Third-party components
 
