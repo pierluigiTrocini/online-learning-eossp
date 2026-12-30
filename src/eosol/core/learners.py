@@ -137,23 +137,34 @@ class ThompsonSampling:
 
 
 class UCB:
-    """w_p·min(1, S_c/n_c + √(1.5·ln t / n_c)); the index of a class never observed is 1.
+    """Combinatorial UCB with a sliding window: the main algorithm of the thesis.
 
-    It only exercises the pipeline. The constant 1.5 is a common value, not a choice of the thesis.
+        index_c = 1                                                          if n_c = 0
+        index_c = min(1, S_c/n_c + √(ξ·ln(max(2, min(t, W)))/n_c))           otherwise
+        score_p = w_p·index_c(p)
+
+    n_c and S_c are those of the window; the oracle turns the scores into a plan.
+
+    Args:
+        n_classes: K.
+        window: W in rounds; ``None`` = no window, for a constant θ.
+        xi: ξ, width of the bonus.
     """
 
     name = "ucb"
 
-    def __init__(self, n_classes: int) -> None:
-        self.stats = WindowStatistics(n_classes)
+    def __init__(self, n_classes: int, window: int | None, xi: float) -> None:
+        self.window, self.xi = window, xi
+        self.stats = WindowStatistics(n_classes, window)
 
     def update(self, feedback: Sequence[Feedback]) -> None:
         self.stats.update(feedback)
 
     def index(self, t: int) -> np.ndarray:
+        """Optimistic estimate of θ_c in round ``t``, one per class."""
         n, s = self.stats.counts(t)
-        seen = np.maximum(n, 1.0)
-        return np.where(n > 0, np.minimum(1.0, s / seen + np.sqrt(1.5 * np.log(t) / seen)), 1.0)
+        seen, length = np.maximum(n, 1.0), max(2, t if self.window is None else min(t, self.window))
+        return np.where(n > 0, np.minimum(1.0, s / seen + np.sqrt(self.xi * np.log(length) / seen)), 1.0)
 
     def select(self, problem: RoundProblem) -> np.ndarray:
         return known_weight(problem) * self.index(problem.t)[problem.cell]

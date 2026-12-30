@@ -54,7 +54,7 @@ def make_learner(name: str, cfg: OnlineConfig, n_classes: int, seeds: SeedManage
     if name == "thompson":
         return ThompsonSampling(*prior_parameters(cfg.outcomes, n_classes), seeds.generator_for("policy", name))
     if name == "ucb":
-        return UCB(n_classes)
+        return UCB(n_classes, window=None, xi=1.5)
     raise ValueError(f"unknown learner {name!r}")
 
 

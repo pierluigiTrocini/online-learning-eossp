@@ -1,5 +1,7 @@
 """Steps B6-B7 (plan 03, §8): references and learners that exercise the pipeline."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from problems import problem
@@ -41,7 +43,7 @@ def _feedback(cell, z):
 
 
 def _learners(rng=None):
-    return [ThompsonSampling(np.ones(4), np.ones(4), rng or np.random.default_rng(0)), UCB(4)]
+    return [ThompsonSampling(np.ones(4), np.ones(4), rng or np.random.default_rng(0)), UCB(4, window=None, xi=1.5)]
 
 
 @pytest.mark.parametrize("which", [0, 1])
@@ -80,11 +82,19 @@ def test_window_statistics():
     assert windowed.counts(7)[0].tolist() == [2, 0]
 
 
-def test_ucb_index():
-    u = UCB(4)
+@pytest.mark.parametrize("window, xi, t, length", [(None, 1.5, 20, 20), (None, 0.1, 500, 500), (40, 0.1, 20, 20), (40, 0.1, 41, 40), (None, 0.1, 1, 2)])
+def test_ucb_index(window, xi, t, length):
+    """100 outcomes of round 1, half of them clear; the logarithm stops growing at W."""
+    u = UCB(4, window, xi)
     u.update([_feedback(0, 1), _feedback(0, 0)] * 50)
-    assert u.index(20) == pytest.approx([0.5 + np.sqrt(1.5 * np.log(20) / 100), 1, 1, 1])
-    assert u.index(1)[0] == 0.5
+    assert u.index(t) == pytest.approx([0.5 + np.sqrt(xi * np.log(length) / 100), 1, 1, 1])
+
+
+def test_ucb_index_is_at_most_one_and_forgets():
+    u = UCB(4, window=40, xi=0.1)
+    u.update([_feedback(0, 1), _feedback(1, 0)])
+    assert u.index(41)[0] == 1.0 and u.index(41)[1] == pytest.approx(np.sqrt(0.1 * np.log(40)))
+    assert u.index(42).tolist() == [1.0] * 4  # outside the window every class is unknown again
 
 
 def test_thompson_posterior_and_one_draw_per_class():
@@ -108,6 +118,21 @@ def test_the_best_class_prevails(which):
         picks.append(c)
         learner.update([_feedback(c, int(rng.uniform() < THETA[c]))])
     assert np.mean(np.array(picks[300:]) == 0) > 0.8
+
+
+def _after_a_change(learner):
+    """One outcome of every class per round, with fixed frequencies: class 0 is clear 9 times out of
+    10 and class 3 only 3 times until round 300, then the opposite for 40 rounds."""
+    for t in range(1, 341):
+        clear = [9, 5, 1, 3] if t <= 300 else [3, 5, 1, 9]
+        learner.update([Feedback("s|t|0", t, c, OBSERVED, int(t % 10 < clear[c]), 0.0) for c in range(4)])
+    return learner
+
+
+def test_only_the_windowed_ucb_follows_a_change():
+    windowed, whole = (_after_a_change(UCB(4, window=w, xi=0.1)).index(341) for w in (40, None))
+    assert np.argmax(windowed) == 3 and np.argmax(whole) == 0
+    assert windowed == pytest.approx(np.minimum(1, np.array([0.3, 0.5, 0.1, 0.9]) + np.sqrt(0.1 * np.log(40) / 40)))
 
 
 def test_same_seed_same_choices():
