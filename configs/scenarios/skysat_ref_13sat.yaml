@@ -52,6 +52,17 @@ illumination:
   min_sun_elev_deg: 10
 simulation:
   epoch_utc: "2021 JUN 21 00:00:00.000 (UTC)"
+nonstationarity:           # neutral values
+  theta: piecewise         # (A11)
+  n_changes: 2             # L
+  energy_final_fraction: 0.9
+emergency:
+  probability: 0.1         # each round is in E with this probability
+  urgent_share: 0.2
 features:
   round_env: true          # R1: one decision round per orbit
   cells: true              # R2: task catalogue per round
+  joint_plan: true         # R3: one plan per round for the whole constellation
+  ground_reward: true      # R4: reward after downlink and quality check
+  nonstationarity: true    # R5
+  emergency: true          # R6
