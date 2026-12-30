@@ -60,7 +60,7 @@ def make_learner(name: str, cfg: OnlineConfig, n_classes: int, seeds: SeedManage
 def run_episode(
     instance: Instance, outcomes: OutcomeModel, learner: Learner, oracle: Oracle, timing: Counter | None = None,
     delay: Callable[[str], int] | None = None, emergency: EmergencyChannel | None = None,
-    on_plan: Callable[[RoundProblem, Plan, bool], None] | None = None,
+    on_plan: Callable[[RoundProblem, Plan, bool], None] | None = None, allow_in_flight: bool = False,
 ) -> list[RoundResult]:
     """One episode of ``learner``: the protocol of §6.1, one result per round.
 
@@ -73,8 +73,9 @@ def run_episode(
         delay: δ_p of a task, in rounds; none = 0.
         emergency: Channel that imposes the plan of the rounds in E. The learner is not asked.
         on_plan: Called with the problem, the plan and whether the learner decided it.
+        allow_in_flight: Keep the targets with an outcome in flight available.
     """
-    env, results, timing = OnlineEnv(instance, outcomes, delay), [], Counter() if timing is None else timing
+    env, results, timing = OnlineEnv(instance, outcomes, delay, allow_in_flight), [], Counter() if timing is None else timing
     for t in range(1, instance.meta.n_rounds + 1):
         c0 = time.perf_counter()
         feedback = env.deliver(t)
@@ -222,7 +223,7 @@ def replay_learner(cfg: OnlineConfig, seed: int, name: str, on_plan: Callable[[R
     seeds = SeedManager(seed)
     w = make_world(cfg, seeds)
     learner = KnownTheta(w.outcomes) if name == REFERENCE else make_learner(name, cfg, w.instance.meta.n_classes, seeds)
-    return w, run_episode(w.instance, w.outcomes, learner, GreedyOracle(), delay=w.delay, emergency=w.emergency, on_plan=on_plan)
+    return w, run_episode(w.instance, w.outcomes, learner, GreedyOracle(), delay=w.delay, emergency=w.emergency, on_plan=on_plan, allow_in_flight=cfg.allow_in_flight)
 
 
 def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path | None = None) -> tuple[list[dict], dict]:
@@ -234,7 +235,7 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
     if instance_dir is not None:
         inst.save(instance_dir / f"seed{seed:03d}")
     k, oracle = inst.meta.n_classes, GreedyOracle()
-    common = dict(timing=timing, delay=world.delay, emergency=channel)
+    common = dict(timing=timing, delay=world.delay, emergency=channel, allow_in_flight=cfg.allow_in_flight)
     h, n_sampled = inst.meta.n_rounds, cfg.exact.alpha_rounds
     sampler = AlphaSample(oracle, MilpOracle(cfg.exact.time_limit_s), {int(x) for x in np.linspace(1, h, n_sampled + 2)[1:-1].round()} if n_sampled < h else set(range(1, h + 1)))
     # the exact solutions are not part of the time of the oracle

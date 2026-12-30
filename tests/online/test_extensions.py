@@ -45,10 +45,17 @@ def test_no_delay_gives_the_results_of_the_minimal_version():
     assert run_seed(small(max_delay_rounds=0), 0, Counter())[0] == run_seed(small(), 0, Counter())[0]
 
 
-def test_delay_creates_duplicates():
+def test_only_the_variant_with_a_delay_has_duplicates():
     """With outcomes in flight a served target can be chosen again: worth 0, but it uses resources."""
-    now, late = (run_experiment(small(max_delay_rounds=d), [0, 1]).rows for d in (0, 3))
-    assert sum(r["n_duplicates"] for r in now) == 0 < sum(r["n_duplicates"] for r in late)
+    everything = dict(max_delay_rounds=3, nonstationarity={**PIECEWISE, **KNOWN}, emergency={"probability": 0.3})
+    allowed, excluded = (run_experiment(small(allow_in_flight=x, **everything), [0, 1]).rows for x in (True, False))
+    assert sum(r["n_duplicates"] for r in allowed) > 0
+    assert all(r["n_duplicates"] == 0 for r in excluded) and not all(r["controlled"] for r in excluded)
+
+
+def test_the_variant_changes_nothing_without_a_delay():
+    kw = dict(nonstationarity=PIECEWISE, emergency={"rounds": [3, 7]})
+    assert run_seed(small(allow_in_flight=True, **kw), 0, Counter())[0] == run_seed(small(**kw), 0, Counter())[0]
 
 
 # --- D2: non-stationarity ----------------------------------------------------------------

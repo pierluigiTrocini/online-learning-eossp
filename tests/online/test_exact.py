@@ -180,7 +180,7 @@ def subsets(ids):
 
 def replay(inst, model, plans) -> float:
     """Reward of the plans, or -1 when one of them is infeasible. Served targets stay visible."""
-    env, total = OnlineEnv(inst, model, delay=lambda x: 5), 0.0
+    env, total = OnlineEnv(inst, model, delay=lambda x: 5, allow_in_flight=True), 0.0
     for t, ids in enumerate(plans, start=1):
         env.deliver(t)
         env.problem(t)

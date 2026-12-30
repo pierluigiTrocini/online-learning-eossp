@@ -80,11 +80,11 @@ class RoundEnv:
     def _obs(self) -> dict[str, Any]:
         """Observation of the next round: index, nominal bounds, satellite resources and tasks.
 
-        The tasks exclude the targets in D_t. Without ground reward (R4) D_t is empty, so a
-        target already imaged stays available.
+        The tasks exclude the targets in D_t and in V_t, as in the abstract level. Without
+        ground reward (R4) both are empty, so a target already imaged stays available.
         """
-        t, served = self.t + 1, self.ground.known if self.ground is not None else frozenset()
-        self._tasks = [] if self.catalog is None or self._over else self.catalog.tasks_of_round(t, served)
+        t, closed = self.t + 1, self.ground.known | self.ground.in_flight if self.ground is not None else frozenset()
+        self._tasks = [] if self.catalog is None or self._over else self.catalog.tasks_of_round(t, closed)
         obs = dict(t=t, t0=(t - 1) * self.period_s, t1=t * self.period_s, satellites=self._resources(), tasks=self._tasks)
         if self.executor is not None:
             obs["problem"] = self._problem = None if self._over else self.problems.build(t, self._tasks)
@@ -114,11 +114,13 @@ class RoundEnv:
             plan, urgent = self._emergency.plan(prob)
             self.loop.rec.sink.emit("emergencies", dict(t=prob.t, deadline_s=rounded(t1, 3), urgent=urgent, n_planned=len(plan.task_ids)))
         validate_plan(prob, plan)
-        n = self.executor.load(prob, plan, self.problems.target_ids, t1, controlled)
+        tasks = self.executor.load(prob, plan, self.problems.target_ids, t1, controlled)
+        if self.ground is not None:
+            self.ground.planned(tasks)
         self.problems.commit(prob, plan)
-        self.n_planned += n
+        self.n_planned += len(tasks)
         used = [plan_consumption(prob, j, [prob.index[x] for x in path]) for j, path in enumerate(plan.paths)]
-        return dict(controlled=controlled, n_planned=n, planned=[
+        return dict(controlled=controlled, n_planned=len(tasks), planned=[
             dict(sat=s.name, memory=rounded(m), energy_j=rounded(e, 3), energy_budget_j=rounded(b, 3))
             for s, (m, e), b in zip(prob.satellites, used, prob.energy_budget)
         ])

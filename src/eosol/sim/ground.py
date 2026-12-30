@@ -12,7 +12,7 @@ bits received tell which images have arrived.
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from eosol.core.outcomes import NOT_EXECUTED, OBSERVED, Feedback, Outcome, OutcomeModel
@@ -55,8 +55,22 @@ class GroundSegment:
         self._failed: list[PlannedTask] = []  # tasks without an image, not reported yet
         self._first: dict[str, str] = {}  # D*_t: target → task of its first success
         self.known: set[str] = set()  # D_t: targets with a delivered success
+        self._open: dict[str, str] = {}  # planned tasks without a feedback: task → target
         self.reward = 0.0
         self.n_successes = self.n_late = 0
+
+    def planned(self, tasks: Iterable[PlannedTask]) -> None:
+        """Tasks of a plan that is about to be executed: their targets are in flight from now on.
+
+        Not from the acquisition: a task that starts just before tΠ is still running when the
+        problem of the next round is built.
+        """
+        self._open.update((x.task_id, x.target_id) for x in tasks)
+
+    @property
+    def in_flight(self) -> set[str]:
+        """V_t: targets with a planned task whose feedback has not been delivered yet."""
+        return set(self._open.values())
 
     def task_done(self, task: PlannedTask) -> None:
         """The executor closed a task: with an image, or as a divergence."""
@@ -97,7 +111,8 @@ class GroundSegment:
     def deliver(self, t: int) -> list[Feedback]:
         """Feedback available at the start of round ``t`` + 1. Call it at the end of round ``t``.
 
-        Every success enters D_t; only the feedback of the controlled rounds is returned.
+        Every success enters D_t and every feedback, of any status, frees its target from V_t;
+        only the feedback of the controlled rounds is returned.
         """
         out: list[Feedback] = []
         ready = [i for i in self._checking if i.ready <= t]
@@ -120,6 +135,8 @@ class GroundSegment:
             out.append(Feedback(task.task_id, task.t, task.cell_id, NOT_EXECUTED, None, None, task.controlled))
             self._row(task, NOT_EXECUTED, t + 1, image)
         self._failed = []
+        for f in out:
+            self._open.pop(f.task_id, None)
         return sorted((f for f in out if f.controlled), key=lambda f: f.task_id)
 
     def finish(self) -> None:

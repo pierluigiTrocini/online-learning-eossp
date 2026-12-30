@@ -94,6 +94,22 @@ def test_divergence_and_uncontrolled_rounds():
     assert g.known == {"k"}  # a success of the emergency channel serves the target, but is not learned from
 
 
+def test_planned_targets_are_in_flight_until_their_feedback():
+    """From the plan, not from the image: a task still running at tΠ already closes its target."""
+    g, _ = _ground(theta=0.0, max_delay=1)
+    seen, lost, late, running = tasks = [_task("seen"), _task("lost", image=False), _task("late"), _task("running", controlled=False)]
+    g.planned(tasks)
+    assert g.in_flight == {"seen", "lost", "late", "running"}
+    for x in (seen, lost, late):
+        g.task_done(x)
+    g.downlinked("a", 8.0, 50.0, 1)
+    g.deliver(1)
+    assert g.in_flight == {"late", "running"}  # observed and not executed: free again
+    g.task_done(running)
+    g.deliver(2)
+    assert g.in_flight == set() and g.known == set()  # beyond δ_max: free again
+
+
 @pytest.fixture(scope="module")
 def episode():
     cfg = load_config(SCEN / "walker_4sat_full.yaml")
@@ -129,6 +145,17 @@ def test_known_successes_leave_the_catalogue(episode):
     served_from = {r["target_id"]: r["t_feedback"] for r in sink.tables["feedback"] if r["status"] == OBSERVED and r["clear_sky"]}
     assert served_from
     assert not [p for p in sink.tables["tasks"] if p["t"] >= served_from.get(p["target_id"], 99)]
+
+
+def test_targets_in_flight_leave_the_catalogue(episode):
+    """No task is offered on a target from the round after its plan to the arrival of the feedback."""
+    _, sink = episode
+    offered, blocked = {(p["t"], p["target_id"]) for p in sink.tables["tasks"]}, 0
+    for r in sink.tables["feedback"]:
+        for t in range(r["t"] + 1, r["t_feedback"] or 4):
+            assert (t, r["target_id"]) not in offered
+            blocked += 1
+    assert blocked > 0 and not any(r["duplicate"] for r in sink.tables["feedback"])
 
 
 def test_same_outcomes_as_the_abstract_level(episode):

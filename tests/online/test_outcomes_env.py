@@ -95,7 +95,7 @@ def test_theta_from_the_prior():
 
 @pytest.mark.parametrize("delta", [0, 2])
 def test_feedback_is_never_early(delta):
-    env = OnlineEnv(repeated(6), _model(0.0), delay=lambda p: delta)
+    env = OnlineEnv(repeated(6), _model(0.0), delay=lambda p: delta, allow_in_flight=True)  # one task per round
     for t in range(1, 7):
         got = env.deliver(t)
         assert [f.round for f in got] == ([t - delta - 1] if t > delta + 1 else [])
@@ -103,8 +103,8 @@ def test_feedback_is_never_early(delta):
 
 
 def test_duplicate_with_delay():
-    """δ = 2, θ = 1: the target stays available until its success arrives; repeats are worth 0."""
-    env, res, feedback = OnlineEnv(repeated(5), _model(1.0), delay=lambda p: 2), [], []
+    """Variant, δ = 2, θ = 1: the target stays available until its success arrives; repeats are worth 0."""
+    env, res, feedback = OnlineEnv(repeated(5), _model(1.0), delay=lambda p: 2, allow_in_flight=True), [], []
     for t in range(1, 6):
         feedback += env.deliver(t)
         res.append(env.execute(everything(env.problem(t))))
@@ -113,6 +113,28 @@ def test_duplicate_with_delay():
     assert [(r.reward, r.mean_reward, r.n_successes, r.n_duplicates) for r in res[1:3]] == [(0.0, 0.0, 0, 1)] * 2
     assert all(r.memory_use == 0.2 and r.energy_use > 0 for r in res[:3])
     assert [(f.round, f.clear_sky) for f in feedback] == [(1, 1), (2, 1)]  # a duplicate informs on θ (§5.5)
+
+
+@pytest.mark.parametrize("theta, offered", [(0.0, [1, 0, 0, 1, 0, 0, 1]), (1.0, [1, 0, 0, 0, 0, 0, 0])])
+@pytest.mark.parametrize("controlled", [True, False])
+def test_a_target_in_flight_is_not_available(theta, offered, controlled):
+    """δ = 2: a covered target comes back at round s + δ + 1, a served one never does. Same for
+    the emergency channel, whose outcomes are not shown to the learner."""
+    env, n, told = OnlineEnv(repeated(7), _model(theta), delay=lambda p: 2), [], []
+    for t in range(1, 8):
+        told += env.deliver(t)
+        prob = env.problem(t)
+        n.append(len(prob))
+        assert env.execute(everything(prob), controlled).n_duplicates == 0
+    assert n == offered and bool(told) == controlled
+
+
+def test_only_the_photographed_targets_are_in_flight():
+    env = OnlineEnv(repeated(2, targets=3), _model(0.0), delay=lambda p: 1)
+    env.deliver(1)
+    env.execute(Plan(((env.problem(1).tasks.task_id[1],),)))
+    env.deliver(2)
+    assert env.problem(2).tasks.target.tolist() == [0, 2]
 
 
 def test_served_failed_and_expired_targets():

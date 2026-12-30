@@ -81,23 +81,24 @@ class PlanExecutor:
         self._queues: dict[str, _Queue] = {}
         self._t1 = 0.0  # end of the current round
 
-    def load(self, problem: RoundProblem, plan: Plan, target_ids: list[str], t1: float, controlled: bool = True) -> int:
-        """Queue the plan of a round (already validated). Returns the number of tasks."""
-        self._t1, p = t1, problem.tasks
+    def load(self, problem: RoundProblem, plan: Plan, target_ids: list[str], t1: float, controlled: bool = True) -> list[PlannedTask]:
+        """Queue the plan of a round (already validated). Returns its tasks."""
+        self._t1, p, loaded = t1, problem.tasks, []
         for j, path in enumerate(plan.paths):
             sat, before = problem.satellites[j].name, (0.0, 0.0)
             queue = self._queues.setdefault(sat, _Queue())
             idx = [problem.index[x] for x in path]
             for k, n in enumerate(idx):
                 used = plan_consumption(problem, j, idx[: k + 1])
-                queue.todo.append(PlannedTask(
+                loaded.append(PlannedTask(
                     task_id=p.task_id[n], t=problem.t, sat=sat, target_id=target_ids[p.target[n]], cell_id=int(problem.cell[n]),
                     order=k, start_s=float(p.start_s[n]), end_s=float(p.start_s[n] + p.duration_s[n]),
                     off_nadir_deg=float(p.off_nadir_deg[n]), priority=float(problem.priority[n]),
                     memory=used[0] - before[0], energy_j=used[1] - before[1], controlled=controlled,
                 ))
+                queue.todo.append(loaded[-1])
                 before = used
-        return len(plan.task_ids)
+        return loaded
 
     def acquired(self, sat: str, target_id: str, t: float) -> None:
         """An image has been stored (called by the inner loop)."""

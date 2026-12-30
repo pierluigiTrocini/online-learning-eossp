@@ -164,7 +164,7 @@ def test_served_targets_are_hidden(static):
     _, cat = static
     tasks = cat.tasks_of_round(1)
     gone = tasks[0].target_id
-    assert cat.tasks_of_round(1, served={gone}) == [p for p in tasks if p.target_id != gone]
+    assert cat.tasks_of_round(1, closed={gone}) == [p for p in tasks if p.target_id != gone]
 
 
 def test_arrival_stream_is_independent():

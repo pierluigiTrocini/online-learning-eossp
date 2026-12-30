@@ -105,15 +105,16 @@ class TaskCatalog:
                 )
             )
 
-    def tasks_of_round(self, t: int, served: Collection[str] = frozenset()) -> list[Task]:
+    def tasks_of_round(self, t: int, closed: Collection[str] = frozenset()) -> list[Task]:
         """Tasks of round ``t`` whose target is in U_t (A4), sorted by satellite, start and target.
 
         A target is in U_t if it arrived by the start of the round, a_i ≤ (t−1)Π, and is not
-        in D_t. Empty for t outside 1..T.
+        in ``closed``. Empty for t outside 1..T.
 
         Args:
             t: Round index, 1-based.
-            served: D_t, targets with a success already delivered to the ground.
+            closed: D_t ∪ V_t, targets with a success delivered to the ground or with an
+                outcome still in flight.
         """
         t0, arrival = (t - 1) * self.period_s, self.built.target_by_id
-        return [p for p in self._rounds.get(t, []) if p.target_id not in served and arrival[p.target_id].arrival_s <= t0]
+        return [p for p in self._rounds.get(t, []) if p.target_id not in closed and arrival[p.target_id].arrival_s <= t0]

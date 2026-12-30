@@ -12,9 +12,10 @@ from eosol.bridge.validate import validate_plans
 from eosol.config import load_config
 from eosol.config.models import Arrivals, Cells, ScenarioConfig
 from eosol.core.cells import CellGrid, generate_requests
+from eosol.core.tasks import target_of
 from eosol.online.config import load_online_config
 from eosol.online.instance import Instance, same_instance
-from eosol.online.runner import run_experiment, run_seed
+from eosol.online.runner import replay_learner, run_experiment, run_seed
 from eosol.seeding import SeedManager
 from eosol.sim.builder import build_env
 from eosol.sim.tasks import TaskCatalog
@@ -97,6 +98,20 @@ def test_extracted_instance_runs_in_the_runner(extracted, tmp_path):
     assert len(res.rows) == 9 and [r["controlled"] for r in res.rows[:3]] == [True, False, True] and res.rows[0]["reward"] > 0
     (tmp_path / "e.yaml").write_text(__import__("yaml").safe_dump(online.model_dump(mode="json")))
     assert load_online_config(tmp_path / "e.yaml") == online
+
+
+def test_abstract_plans_respect_the_targets_in_flight(extracted):
+    """The plans handed to the simulator follow the same availability as its own problems."""
+    cfg, folder, _ = extracted
+    history, free_from = [], {}
+    online = online_config(cfg, folder, range(1))
+    world, _ = replay_learner(online, 0, "known_theta", lambda problem, plan, controlled: history.append((problem.t, plan.task_ids)))
+    assert not online.allow_in_flight and world.delay.max_delay == cfg.ground.max_delay_rounds
+    for t, ids in history:
+        for x in ids:
+            assert free_from.get(target_of(x), 0) <= t
+            free_from[target_of(x)] = t + world.delay(x) + 1
+    assert len(free_from) > 20
 
 
 def test_wrong_folder_is_refused(extracted):

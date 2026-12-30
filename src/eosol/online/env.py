@@ -6,6 +6,11 @@
         plan = oracle.solve(learner.select(problem), problem)
         env.execute(plan)                   # validate, realize Z and Q, queue the feedback
 
+A target is available in round t if it has arrived, is not in D_t and is not in V_t, the targets
+with a task executed in a round s < t whose feedback has not arrived yet (s + δ + 1 > t):
+
+    U_t = { i : a_i ≤ (t − 1)Π,  i ∉ D_t,  i ∉ V_t }
+
 The learner only receives the round problem and the feedback. θ, D*_t and the outcomes not
 delivered yet are private attributes.
 """
@@ -62,14 +67,17 @@ class OnlineEnv:
         outcomes: True outcome model.
         delay: δ_p in rounds, a function of the task id only. Default: 0, the feedback of round
             s arrives at the start of round s + 1.
+        allow_in_flight: Keep the targets of V_t available. A repeated success is worth 0.
     """
 
-    def __init__(self, instance: Instance, outcomes: OutcomeModel, delay: Callable[[str], int] | None = None) -> None:
+    def __init__(self, instance: Instance, outcomes: OutcomeModel, delay: Callable[[str], int] | None = None, allow_in_flight: bool = False) -> None:
         self._inst, self._outcomes = instance, outcomes
         self._delay = delay or (lambda task_id: 0)
         self._queue: dict[int, list[tuple[Feedback, int, int]]] = defaultdict(list)  # arrival round → (feedback, target, S)
         self._known = np.zeros(len(instance.targets), dtype=bool)  # D_t
         self._served = np.zeros(len(instance.targets), dtype=bool)  # D*_t
+        self._allow_in_flight = allow_in_flight
+        self._in_flight = np.zeros(len(instance.targets), dtype=int)  # V_t: outcomes in flight per target
         self._last: list[LastTask | None] = [None] * len(instance.satellites)
         self._delivered = 0  # last round whose feedback has been delivered
         self._executed = 0  # last round executed
@@ -78,7 +86,8 @@ class OnlineEnv:
     def deliver(self, t: int) -> list[Feedback]:
         """F_t: feedback arrived before round ``t``. Call once per round, first.
 
-        Every success enters D_t; the learner only gets the feedback of the rounds it controls.
+        Every success enters D_t and every outcome frees its target from V_t, those of the
+        emergency channel included; the learner only gets the feedback of the rounds it controls.
         """
         if t != self._delivered + 1 or self._executed != self._delivered or t > self._inst.meta.n_rounds:
             raise RuntimeError(f"deliver({t}) out of order")
@@ -86,6 +95,7 @@ class OnlineEnv:
         arrived = self._queue.pop(t, [])
         for _, target, success in arrived:
             self._known[target] |= bool(success)
+            self._in_flight[target] -= 1
         return [f for f, _, _ in arrived if f.controlled]
 
     def problem(self, t: int) -> RoundProblem:
@@ -95,7 +105,8 @@ class OnlineEnv:
         if self._problem is None:
             inst, tg = self._inst, self._inst.targets
             tasks = inst.rounds[t - 1]
-            tasks = tasks.take((tg.arrival_s[tasks.target] <= (t - 1) * inst.meta.period_s) & ~self._known[tasks.target])
+            closed = self._known if self._allow_in_flight else self._known | (self._in_flight > 0)
+            tasks = tasks.take((tg.arrival_s[tasks.target] <= (t - 1) * inst.meta.period_s) & ~closed[tasks.target])
             priority, quality = inst.priority_at(t)[tasks.target], self._outcomes.quality
             self._problem = RoundProblem(
                 t=t, n_classes=inst.meta.n_classes, satellites=inst.satellites,
@@ -124,6 +135,7 @@ class OnlineEnv:
                 new.append(target)
             f = Feedback(task_id, t, cell, OBSERVED, o.clear_sky, o.clear_sky * o.quality, controlled)
             self._queue[t + self._delay(task_id) + 1].append((f, target, o.success))
+            self._in_flight[target] += 1
         self._served[new] = True  # after the loop: D*_t is the state before the round
         use = []
         for j, ids in enumerate(plan.paths):
