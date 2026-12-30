@@ -242,6 +242,25 @@ class NonStationarity(_Strict):
             raise ValueError("energy_step_round is after the last round")
 
 
+class Emergency(_Strict):
+    """Emergency channel: rounds t ∈ E whose plan is imposed from outside."""
+
+    rounds: list[int] | None = Field(default=None, description="E given explicitly (1-based).")
+    probability: float | None = Field(default=None, ge=0, le=1, description="Probability that a round is in E, independent draws.")
+    urgent_share: float = Field(default=0.2, gt=0, le=1, description="Probability that a request is urgent in a round of E.")
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "Emergency":
+        if (self.rounds is None) == (self.probability is None):
+            raise ValueError("give either rounds or probability")
+        return self
+
+    def check(self, n_rounds: int) -> None:
+        """Consistency with the horizon."""
+        if self.rounds is not None and not all(1 <= t <= n_rounds for t in self.rounds):
+            raise ValueError(f"emergency rounds outside 1..{n_rounds}")
+
+
 class Simulation(_Strict):
     epoch_utc: str = Field(
         default="2026 JAN 01 00:00:00.000 (UTC)",
@@ -289,6 +308,7 @@ class ScenarioConfig(_Strict):
     illumination: Illumination = Illumination()
     outcomes: Outcomes = Outcomes()
     nonstationarity: NonStationarity = Field(default=NonStationarity(), description="Used with features.nonstationarity.")
+    emergency: Emergency = Field(default=Emergency(probability=0.1), description="Used with features.emergency.")
     simulation: Simulation = Simulation()
     features: Features = Features()
     viz: Viz = Viz()
@@ -306,6 +326,8 @@ class ScenarioConfig(_Strict):
                 raise ValueError(f"features.{flag} needs features.{other}")
         if self.features.nonstationarity:
             self.nonstationarity.check(self.horizon.n_rounds, self.cells.n_classes)
+        if self.features.emergency:
+            self.emergency.check(self.horizon.n_rounds)
         return self
 
     @model_validator(mode="after")

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from eosol.config.models import ScenarioConfig
+from eosol.core.emergency import EmergencyChannel
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.theta import make_theta
 from eosol.logging.events import EventSink
@@ -67,11 +68,16 @@ def run_episode(
 
     loop = StepLoop(cfg, built, recorder, on_step)
     if cfg.features.round_env:
-        env = RoundEnv(loop, cfg.horizon.n_rounds, catalog, joint_plan=joint, outcomes=make_outcomes(cfg, seeds) if cfg.features.ground_reward else None)
+        env = RoundEnv(
+            loop, cfg.horizon.n_rounds, catalog, joint_plan=joint,
+            outcomes=make_outcomes(cfg, seeds) if cfg.features.ground_reward else None,
+            emergency=EmergencyChannel(cfg.emergency, seeds, cfg.horizon.n_rounds) if cfg.features.emergency else None,
+        )
         obs, info = env.reset()
         over = info["stopped"]
         while not over:
-            obs, feedback, terminated, truncated, _ = env.step(policy.plan(obs["problem"]) if joint else policy)
+            action = policy if not joint else policy.plan(obs["problem"]) if obs["controlled"] else None
+            obs, feedback, terminated, truncated, _ = env.step(action)
             if joint:
                 policy.update(feedback)
             over = terminated or truncated

@@ -29,8 +29,11 @@ TABLES_V5: tuple[str, ...] = TABLES_V4 + ("feedback",)
 #: Schema v6 (R5) adds ``theta``: one row per round with the true θ_t of every class (empty
 #: without ``ground_reward``). For the analysis and the viewer: a learner never sees it.
 TABLES_V6: tuple[str, ...] = TABLES_V5 + ("theta",)
-TABLES: tuple[str, ...] = TABLES_V6
-LOG_SCHEMA_VERSION = 6
+#: Schema v7 (R6) adds ``emergencies``, one row per round of E, and ``controlled`` in ``rounds``
+#: (with joint plans): the regret only counts the controlled rounds.
+TABLES_V7: tuple[str, ...] = TABLES_V6 + ("emergencies",)
+TABLES: tuple[str, ...] = TABLES_V7
+LOG_SCHEMA_VERSION = 7
 #: Tables kept on disk but not streamed live: thousands of rows per round, unused by the viewer.
 NOT_STREAMED: frozenset[str] = frozenset({"tasks"})
 

@@ -37,6 +37,11 @@ def task_id(sat: str, target_id: str, start_s: int) -> str:
     return f"{sat}|{target_id}|{start_s}"
 
 
+def target_of(task_id: str) -> str:
+    """Target id inside a task id."""
+    return task_id.split("|", 1)[1].rsplit("|", 1)[0]
+
+
 def start_times(t0: float, t1: float, duration_s: float, delta_s: float) -> np.ndarray:
     """Start times (A1) of the tasks in the window [t0, t1], in whole seconds.
 

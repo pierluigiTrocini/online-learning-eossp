@@ -21,8 +21,6 @@ from eosol.sim.scenario import FixedTargets, NoReward
 # BSK-RL warns at every command that names its target instead of an index: expected with joint plans
 logging.getLogger("bsk_rl.act.discrete_actions").addFilter(lambda r: "is not an integer" not in r.getMessage())
 
-_UNIMPLEMENTED_FEATURES = ("emergency",)
-
 
 @dataclass
 class BuiltScenario:
@@ -65,18 +63,14 @@ def _sat_args(cfg: ScenarioConfig, o: OrbitElements, battery_capacity_ws: float)
 
 
 def build_env(cfg: ScenarioConfig, seeds: SeedManager, vizard_dir: str | Path | None = None) -> BuiltScenario:
-    """Build the BSK-RL environment. ``features.round_env`` (R1) and
-    ``features.cells`` (R2) only change how it is run and what is exposed.
+    """Build the BSK-RL environment. Of the feature flags only ``joint_plan``
+    (R3) changes it: timed actions, and no native reward.
 
     Args:
         cfg: Validated scenario.
         seeds: Seed manager; ``targets``, ``priorities`` and ``arrivals`` streams generate the targets.
         vizard_dir: Folder for Vizard files, or ``None`` to disable them.
     """
-    on = [f for f in _UNIMPLEMENTED_FEATURES if getattr(cfg.features, f)]
-    if on:
-        raise NotImplementedError(f"features not implemented yet: {on}")
-
     orbits = constellation_orbits(cfg)
     targets = generate_targets(cfg.cells, seeds.fresh_generator("targets"), seeds.fresh_generator("priorities"))
     period = round_period_s(cfg)

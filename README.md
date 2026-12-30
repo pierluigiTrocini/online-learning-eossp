@@ -17,7 +17,7 @@ The project produces two things:
    - regret is measured against the policy that knows the true parameters (π*).
 2. **A framework** to implement, test and compare those algorithms on reproducible scenarios.
 
-**Current status:** the simulator layer, the web viewer and a minimal abstract layer are working: synthetic instances, greedy oracle, online environment, reference and test learners, regret. The simulator executes joint plans, computes the reward on the ground after the downlink and supports non-stationary clouds, priorities and energy budgets. The emergency channel and the bridge between the two layers are still to be built. Thompson Sampling and UCB are included only to exercise the pipeline.
+**Current status:** the simulator layer, the web viewer and a minimal abstract layer are working: synthetic instances, greedy oracle, online environment, reference and test learners, regret. The simulator executes joint plans, computes the reward on the ground after the downlink and supports non-stationary clouds, priorities and energy budgets, and an emergency channel outside the learner. The bridge between the two layers is still to be built. Thompson Sampling and UCB are included only to exercise the pipeline.
 
 ## Architecture
 
@@ -116,7 +116,7 @@ uv run python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.
 | `--rounds` | override the number of rounds (orbits) |
 | `--out` | output folder (default `runs/<name>-s<seed>-<policy>`) |
 
-Each run folder holds `meta.json`, `summary.json`, `timing.json` and JSON Lines files for actions, acquisitions, outcomes, downlinks, states, targets, visibility windows, rounds, tasks, joint plans, feedback and true clear-sky probabilities.
+Each run folder holds `meta.json`, `summary.json`, `timing.json` and JSON Lines files for actions, acquisitions, outcomes, downlinks, states, targets, visibility windows, rounds, tasks, joint plans, feedback, true clear-sky probabilities and emergency rounds.
 
 ### Abstract experiments
 

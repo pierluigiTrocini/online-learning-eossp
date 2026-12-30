@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from eosol.core.emergency import EmergencyChannel
 from eosol.core.outcomes import Feedback, OutcomeModel
 from eosol.core.plan import Plan, plan_consumption, validate_plan
 from eosol.policies.demo import DemoPolicy
@@ -35,11 +36,12 @@ class RoundEnv:
         joint_plan: Accept joint plans (R3); needs the catalogue.
         outcomes: True outcome model: the reward is computed on the ground (R4). ``None``
             = no outcomes and no feedback; it needs ``joint_plan``.
+        emergency: Channel that imposes the plan of some rounds (R6), or ``None``.
     """
 
     def __init__(
         self, loop: StepLoop, n_rounds: int, catalog: TaskCatalog | None = None, joint_plan: bool = False,
-        outcomes: OutcomeModel | None = None,
+        outcomes: OutcomeModel | None = None, emergency: EmergencyChannel | None = None,
     ) -> None:
         self.loop, self.n_rounds = loop, n_rounds
         self.period_s = loop.built.round_period_s
@@ -56,7 +58,7 @@ class RoundEnv:
             self.executor = PlanExecutor(loop.cfg.satellite, targets, self._task_done)
             loop.on_acquisition = self.executor.acquired
         self.ground: GroundSegment | None = None
-        self._outcomes = outcomes
+        self._outcomes, self._emergency = outcomes, emergency
         if outcomes is not None:
             g, bits = loop.cfg.ground, {n: float(s.sat_args["instrumentBaudRate"]) for n, s in loop.rec.sats.items()}
             self.ground = GroundSegment(outcomes, bits, lambda row: loop.rec.sink.emit("feedback", row), g.max_delay_rounds, g.check_rounds)
@@ -86,6 +88,7 @@ class RoundEnv:
         obs = dict(t=t, t0=(t - 1) * self.period_s, t1=t * self.period_s, satellites=self._resources(), tasks=self._tasks)
         if self.executor is not None:
             obs["problem"] = self._problem = None if self._over else self.problems.build(t, self._tasks)
+            obs["controlled"] = self._controls(t)
         return obs
 
     def reset(self) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -96,39 +99,52 @@ class RoundEnv:
         self._over = self.loop.stopped
         return self._obs(), dict(t=0, stopped=self.loop.stopped)
 
-    def _load(self, plan: Plan, t1: float) -> dict[str, Any]:
-        """Validate the plan and hand it to the executor. Returns the planned consumption."""
+    def _controls(self, t: int) -> bool:
+        """t ∉ E: the learner decides the plan."""
+        return self._emergency is None or self._emergency.controls(t)
+
+    def _load(self, plan: Plan | None, t1: float) -> dict[str, Any]:
+        """Validate the plan and hand it to the executor. Returns the planned consumption.
+
+        In a round of E the plan of the learner is ignored and replaced by the imposed one.
+        """
         prob = self._problem
+        controlled = self._controls(prob.t)
+        if not controlled:
+            plan, urgent = self._emergency.plan(prob)
+            self.loop.rec.sink.emit("emergencies", dict(t=prob.t, deadline_s=rounded(t1, 3), urgent=urgent, n_planned=len(plan.task_ids)))
         validate_plan(prob, plan)
-        n = self.executor.load(prob, plan, self.problems.target_ids, t1)
+        n = self.executor.load(prob, plan, self.problems.target_ids, t1, controlled)
         self.problems.commit(prob, plan)
         self.n_planned += n
         used = [plan_consumption(prob, j, [prob.index[x] for x in path]) for j, path in enumerate(plan.paths)]
-        return dict(n_planned=n, planned=[
+        return dict(controlled=controlled, n_planned=n, planned=[
             dict(sat=s.name, memory=rounded(m), energy_j=rounded(e, 3), energy_budget_j=rounded(b, 3))
             for s, (m, e), b in zip(prob.satellites, used, prob.energy_budget)
         ])
 
-    def step(self, action_round: DemoPolicy | Plan) -> tuple[dict[str, Any], list[Feedback], bool, bool, dict[str, Any]]:
+    def step(self, action_round: DemoPolicy | Plan | None) -> tuple[dict[str, Any], list[Feedback], bool, bool, dict[str, Any]]:
         """Run the next round.
 
         Args:
             action_round: The joint plan of the round (an infeasible one raises
                 :class:`~eosol.core.plan.InfeasiblePlan` before anything moves), or a demo
-                policy when joint plans are off.
+                policy when joint plans are off. Ignored in the rounds of the emergency
+                channel, announced by ``obs["controlled"]``: it may be ``None`` there.
 
         Returns:
             ``(obs, feedback, terminated, truncated, info)``: observation of the following
             round; feedback available at the start of that round (A15), empty without ground
             reward; ``terminated``
             when a satellite is lost; ``truncated`` after round T or an early stop;
-            ``info["t"]`` is the round just run.
+            ``info["t"]`` is the round just run and ``info["controlled"]`` tells if the
+            learner decided it.
         """
         if self._over:
             raise RuntimeError("the episode is over (or reset() was not called)")
         loop, rec = self.loop, self.loop.rec
         t = self.t + 1
-        t1 = t * self.period_s
+        t1, controlled = t * self.period_s, self._controls(t)
         planned: dict[str, Any] = {}
         if self.executor is not None:
             planned, action_round = self._load(action_round, t1), self.executor
@@ -162,4 +178,4 @@ class RoundEnv:
         feedback = self.ground.deliver(t) if self.ground is not None else []
         if self._over and self.ground is not None:
             self.ground.finish()
-        return self._obs(), feedback, terminated, truncated, dict(t=t, complete=complete, stopped=loop.stopped)
+        return self._obs(), feedback, terminated, truncated, dict(t=t, complete=complete, stopped=loop.stopped, controlled=controlled)
