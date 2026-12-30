@@ -145,6 +145,8 @@ A target photographed in a round is not available again until its feedback arriv
 
 `scripts/tune_learners.py --configs configs/online/wide_*.yaml` compares a grid of windows W and bonuses ξ on seeds that must differ from those of the results, and writes the tables to `outputs/tuning/`. It changes no configuration file.
 
+`scripts/run_sensitivity.py --configs configs/online/wide_*.yaml` repeats an experiment with correlated clouds and with other delays, one folder per variant.
+
 The optional section `exact` compares the greedy oracle with the integer model (8)–(13), solved by HiGHS: `alpha_rounds` solves some rounds per seed to estimate α, and `reference` also runs π* with the exact oracle, which gives the α-regret on small instances. `clairvoyant` computes the bound V*_H of an oracle that knows every outcome in advance. `configs/online/synthetic_tiny.yaml` enables all of them.
 
 ### Instances from the simulator
