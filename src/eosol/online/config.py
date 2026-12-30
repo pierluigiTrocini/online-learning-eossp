@@ -42,6 +42,17 @@ class SyntheticInstance(_Strict):
         return self
 
 
+class StoredInstances(_Strict):
+    """Instances already on disk, one folder ``seedNNN`` per seed (``scripts/extract_instances.py``).
+
+    They hold the base priorities and budgets: ``nonstationarity`` is applied by the runner.
+    """
+
+    folder: Path
+    n_rounds: int = Field(gt=0, description="H of the stored instances.")
+    n_classes: int = Field(gt=0, description="K of the stored instances.")
+
+
 class Exact(_Strict):
     """Comparisons with exact solvers. They do not change the results of the learners."""
 
@@ -73,7 +84,7 @@ class OnlineConfig(_Strict):
     first_seed: int = Field(default=0, ge=0)
     learners: list[LearnerName] = Field(default=["thompson", "ucb", "priority_quality", "priority", "random"], min_length=1)
     oracle: Literal["greedy"] = Field(default="greedy", description="One oracle for every learner, π* included.")
-    instance: SyntheticInstance
+    instance: SyntheticInstance | StoredInstances
     outcomes: Outcomes = Outcomes()
     max_delay_rounds: int = Field(default=0, ge=0, description="δ_max (A15). δ_p is uniform in 0..δ_max and depends only on the task.")
     nonstationarity: NonStationarity | None = Field(default=None, description="θ, priorities and E^C that change with the round; omitted = stationary.")

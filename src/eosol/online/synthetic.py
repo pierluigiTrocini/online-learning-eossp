@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from eosol.core.cells import request_times
 from eosol.core.platform import SatelliteParams
 from eosol.core.tasks import make_round_tasks, start_times
 from eosol.online.config import SyntheticInstance
@@ -21,26 +22,15 @@ from eosol.seeding import SeedManager
 
 
 def _requests(cfg: SyntheticInstance, seeds: SeedManager) -> Targets:
-    """Request flow in steady state from round 1.
-
-    ``arrivals_per_round · lifetime_rounds`` requests exist at the start, with uniform residual
-    lifetime: the number expected at any later round if none is served. Then the same number
-    arrives inside every round, hence is available from the next one (A4).
-    """
-    period, life = cfg.period_s, cfg.lifetime_rounds * cfg.period_s
-    n0, n = round(cfg.arrivals_per_round * cfg.lifetime_rounds), cfg.arrivals_per_round * (cfg.n_rounds - 1)
-    rng = seeds.fresh_generator("arrivals")
-    residual = rng.uniform(0.0, life, n0)
-    rounds = np.repeat(np.arange(cfg.n_rounds - 1), cfg.arrivals_per_round)
-    later = np.sort((rounds + rng.uniform(size=n)) * period)
-    arrival, deadline = np.r_[np.zeros(n0), later], np.r_[residual, later + life]
-    size = n0 + n
+    """Request flow of the instance (:func:`~eosol.core.cells.request_times`), with abstract classes."""
+    arrival, deadline = request_times(seeds.fresh_generator("arrivals"), cfg.arrivals_per_round, cfg.lifetime_rounds, cfg.n_rounds, cfg.period_s)
+    size = len(arrival)
     return Targets(
         target_id=tuple(f"t{i:05d}" for i in range(size)),
         cell=seeds.fresh_generator("targets").integers(cfg.n_classes, size=size),
         priority=seeds.fresh_generator("priorities").uniform(size=size),
-        arrival_s=np.round(arrival, 3),
-        deadline_s=np.round(deadline, 3),
+        arrival_s=arrival,
+        deadline_s=deadline,
     )
 
 

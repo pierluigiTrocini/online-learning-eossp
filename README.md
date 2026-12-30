@@ -17,7 +17,7 @@ The project produces two things:
    - regret is measured against the policy that knows the true parameters (π*).
 2. **A framework** to implement, test and compare those algorithms on reproducible scenarios.
 
-**Current status:** the simulator layer, the web viewer and a minimal abstract layer are working: synthetic instances, greedy oracle, online environment, reference and test learners, regret. The simulator executes joint plans, computes the reward on the ground after the downlink and supports non-stationary clouds, priorities and energy budgets, and an emergency channel outside the learner. The bridge between the two layers is still to be built. Thompson Sampling and UCB are included only to exercise the pipeline.
+**Current status:** the simulator layer, the web viewer, the abstract layer and the bridge between them are working. The abstract layer has synthetic and extracted instances, greedy and exact oracles, online environment, reference and test learners, regret, α-regret and clairvoyant bound. The simulator executes joint plans, computes the reward on the ground after the downlink and supports non-stationary clouds, priorities and energy budgets, and an emergency channel outside the learner. The bridge extracts abstract instances from a scenario and executes abstract plans in BSK-RL. Thompson Sampling and UCB are included only to exercise the pipeline.
 
 ## Architecture
 
@@ -26,7 +26,7 @@ The design has two layers:
 - **Abstract layer**: where the learning algorithms run. It follows the formulation and does not depend on BSK-RL.
 - **Physical layer**: [BSK-RL](https://github.com/AVSLab/bsk_rl) on top of Basilisk, used as the physical simulator and as the validator of the abstract layer.
 
-A bridge will extract abstract instances (tasks, transition times, consumption) from BSK-RL scenarios. Only the bridge will know both layers.
+A bridge extracts abstract instances (tasks, geometry, requests, budgets) from BSK-RL scenarios and executes abstract plans in the simulator. Only the bridge knows both layers.
 
 ```
 ├── src/eosol/
@@ -34,6 +34,7 @@ A bridge will extract abstract instances (tasks, transition times, consumption) 
 │   ├── core/          # model shared by the two layers, without BSK-RL: tasks, transitions, plans, oracles, outcomes
 │   ├── online/        # abstract layer: instances, synthetic generator, environment, learners, regret
 │   ├── sim/           # BSK-RL environment: orbits, satellites, rounds, task catalogue, plan executor, episode loop
+│   ├── bridge/        # instance extraction and physical validation: the only package that imports both sim and online
 │   ├── policies/      # demo policies (greedy, random), action by action or as joint plans
 │   ├── logging/       # event sink and JSON Lines episode logs
 │   ├── live/          # live server (Server-Sent Events, standard library only)
@@ -42,7 +43,7 @@ A bridge will extract abstract instances (tasks, transition times, consumption) 
 │   └── geometry.py
 ├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests), walker_4sat_full
 ├── configs/online/    # abstract experiments
-├── scripts/           # run_online.py, run_episode.py, check_episode.py, calibrate_slew.py, build_basemap.py
+├── scripts/           # run_online.py, run_episode.py, extract_instances.py, validate_plans.py, check_episode.py, calibrate_slew.py, build_basemap.py
 ├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
 ├── external/bsk_rl/   # BSK-RL git submodule, pinned at tag v1.3.12 (not modified)
 ├── runs/              # episode logs
@@ -131,6 +132,26 @@ The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row 
 `configs/online/synthetic_full.yaml` adds delayed feedback, a θ that changes three times, a priority event, a loss of the energy budget and emergency rounds.
 
 The optional section `exact` compares the greedy oracle with the integer model (8)–(13), solved by HiGHS: `alpha_rounds` solves some rounds per seed to estimate α, and `reference` also runs π* with the exact oracle, which gives the α-regret on small instances. `clairvoyant` computes the bound V*_H of an oracle that knows every outcome in advance. `configs/online/synthetic_tiny.yaml` enables all of them.
+
+### Instances from the simulator
+
+`extract_instances.py` writes one abstract instance per seed and an `experiment.yaml` with the stochastic model of the scenario. Only the reset of the simulator is needed.
+
+```bash
+uv run python scripts/extract_instances.py --config configs/scenarios/skysat_dev_6sat.yaml --seeds 5
+```
+
+```bash
+uv run python scripts/run_online.py --config outputs/instances/skysat_dev_6sat/experiment.yaml
+```
+
+The plans of an abstract episode can then be executed in BSK-RL, to count how many planned tasks become images and how much reward is lost:
+
+```bash
+uv run python scripts/validate_plans.py --instances outputs/instances/skysat_dev_6sat --learner thompson
+```
+
+A learning problem needs competition: `extract_instances.py` prints the ratio between visible targets and image capacity, and the runner warns when it is below 3. In a scenario, `arrivals: {per_round: N, lifetime_rounds: L}` replaces the fixed catalogue with a steady flow of N requests per round.
 
 ## Third-party components
 

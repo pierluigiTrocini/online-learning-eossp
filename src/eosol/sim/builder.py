@@ -11,7 +11,7 @@ from Basilisk.utilities import orbitalMotion
 from bsk_rl import ConstellationTasking, data
 
 from eosol.config.models import ScenarioConfig
-from eosol.core.cells import TargetSpec, generate_targets, with_arrivals
+from eosol.core.cells import TargetSpec, generate_requests
 from eosol.geometry import min_elevation_for_off_nadir
 from eosol.seeding import SeedManager
 from eosol.sim.orbits import OrbitElements, constellation_orbits, round_period_s
@@ -72,9 +72,8 @@ def build_env(cfg: ScenarioConfig, seeds: SeedManager, vizard_dir: str | Path | 
         vizard_dir: Folder for Vizard files, or ``None`` to disable them.
     """
     orbits = constellation_orbits(cfg)
-    targets = generate_targets(cfg.cells, seeds.fresh_generator("targets"), seeds.fresh_generator("priorities"))
     period = round_period_s(cfg)
-    targets = with_arrivals(targets, cfg.arrivals, seeds, cfg.horizon.n_rounds, period)
+    targets = generate_requests(cfg.cells, cfg.arrivals, seeds, cfg.horizon.n_rounds, period)
     sat_cls = make_satellite_class(cfg.satellite.n_ahead_image, timed=cfg.features.joint_plan)
     battery_capacity = float(cfg.satellite.bsk_sat_args.get("batteryStorageCapacity", sat_cls.default_sat_args()["batteryStorageCapacity"]))
     satellites = [sat_cls(name=o.name, sat_args=_sat_args(cfg, o, battery_capacity)) for o in orbits]

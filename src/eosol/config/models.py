@@ -170,6 +170,15 @@ class Arrivals(_Strict):
         default=1.0, ge=0, le=1, description="Expected share of targets available from the start; the others arrive uniformly over the episode."
     )
     lifetime_rounds: float | None = Field(default=None, gt=0, description="b_i − a_i in rounds; omitted = no deadline.")
+    per_round: int | None = Field(
+        default=None, gt=0, description="Steady flow, as in the synthetic instances: requests that arrive in every round, in cells drawn at random. Replaces targets_per_cell and initial_fraction."
+    )
+
+    @model_validator(mode="after")
+    def _steady_flow(self) -> "Arrivals":
+        if self.per_round is not None and (self.lifetime_rounds is None or self.initial_fraction != 1.0):
+            raise ValueError("arrivals.per_round needs lifetime_rounds and no initial_fraction")
+        return self
 
 
 class Discretization(_Strict):

@@ -24,7 +24,7 @@ from eosol.core.outcomes import OutcomeModel
 from eosol.core.plan import Plan, RoundProblem
 from eosol.core.theta import VaryingTheta, make_theta, prior_parameters
 from eosol.online.clairvoyant import clairvoyant
-from eosol.online.config import OnlineConfig
+from eosol.online.config import OnlineConfig, StoredInstances
 from eosol.online.env import OnlineEnv, RoundResult, TaskDelay
 from eosol.online.instance import MIN_COMPETITION, Instance, competition_ratio, with_changes
 from eosol.online.learners import UCB, KnownTheta, Learner, Priority, PriorityQuality, RandomScores, ThompsonSampling
@@ -60,6 +60,7 @@ def make_learner(name: str, cfg: OnlineConfig, n_classes: int, seeds: SeedManage
 def run_episode(
     instance: Instance, outcomes: OutcomeModel, learner: Learner, oracle: Oracle, timing: Counter | None = None,
     delay: Callable[[str], int] | None = None, emergency: EmergencyChannel | None = None,
+    on_plan: Callable[[RoundProblem, Plan, bool], None] | None = None,
 ) -> list[RoundResult]:
     """One episode of ``learner``: the protocol of §6.1, one result per round.
 
@@ -71,6 +72,7 @@ def run_episode(
         timing: Counter of the time [s] spent by learner, oracle and environment.
         delay: δ_p of a task, in rounds; none = 0.
         emergency: Channel that imposes the plan of the rounds in E. The learner is not asked.
+        on_plan: Called with the problem, the plan and whether the learner decided it.
     """
     env, results, timing = OnlineEnv(instance, outcomes, delay), [], Counter() if timing is None else timing
     for t in range(1, instance.meta.n_rounds + 1):
@@ -86,6 +88,8 @@ def run_episode(
         c4 = time.perf_counter()
         plan = oracle.solve(scores, problem) if controlled else emergency.plan(problem)[0]
         c5 = time.perf_counter()
+        if on_plan is not None:
+            on_plan(problem, plan, controlled)
         results.append(env.execute(plan, controlled))
         c6 = time.perf_counter()
         timing.update(learner=c2 - c1 + c4 - c3, oracle=c5 - c4, environment=c1 - c0 + c3 - c2 + c6 - c5)
@@ -178,18 +182,55 @@ class Results:
         )
 
 
+def make_instance(cfg: OnlineConfig, seeds: SeedManager) -> Instance:
+    """Instance of the seed, generated or read from disk, with the known changes of the config."""
+    src = cfg.instance
+    if isinstance(src, StoredInstances):
+        inst = Instance.load(src.folder / f"seed{seeds.master_seed:03d}")
+        m = inst.meta
+        if (m.seed, m.n_rounds, m.n_classes) != (seeds.master_seed, src.n_rounds, src.n_classes):
+            raise ValueError(f"stored instance has seed, H, K = {(m.seed, m.n_rounds, m.n_classes)}, the config says {(seeds.master_seed, src.n_rounds, src.n_classes)}")
+    else:
+        inst = generate_instance(src, seeds, cfg.name)
+    return with_changes(inst, cfg.nonstationarity)
+
+
+@dataclass
+class World:
+    """Everything that depends on the seed and not on the learner."""
+
+    instance: Instance
+    outcomes: OutcomeModel
+    emergency: EmergencyChannel | None
+    delay: TaskDelay
+
+
+def make_world(cfg: OnlineConfig, seeds: SeedManager) -> World:
+    """Instance, θ, outcomes, emergency rounds and delays of a seed."""
+    inst = make_instance(cfg, seeds)
+    h = inst.meta.n_rounds
+    model = OutcomeModel(cfg.outcomes, seeds, make_theta(cfg.outcomes, cfg.nonstationarity, seeds, inst.meta.n_classes, h))
+    return World(inst, model, EmergencyChannel(cfg.emergency, seeds, h) if cfg.emergency is not None else None, TaskDelay(seeds, cfg.max_delay_rounds))
+
+
+def replay_learner(cfg: OnlineConfig, seed: int, name: str, on_plan: Callable[[RoundProblem, Plan, bool], None]) -> tuple[World, list[RoundResult]]:
+    """One episode of learner ``name`` (or π*) as in :func:`run_seed`, showing its plans to ``on_plan``."""
+    seeds = SeedManager(seed)
+    w = make_world(cfg, seeds)
+    learner = KnownTheta(w.outcomes) if name == REFERENCE else make_learner(name, cfg, w.instance.meta.n_classes, seeds)
+    return w, run_episode(w.instance, w.outcomes, learner, GreedyOracle(), delay=w.delay, emergency=w.emergency, on_plan=on_plan)
+
+
 def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path | None = None) -> tuple[list[dict], dict]:
     """π* and every learner of the config on the realization ``seed``."""
     seeds, c0 = SeedManager(seed), time.perf_counter()
-    inst = with_changes(generate_instance(cfg.instance, seeds, cfg.name), cfg.nonstationarity)
+    world = make_world(cfg, seeds)
+    inst, model, theta, channel = world.instance, world.outcomes, world.outcomes.theta, world.emergency
     timing["generation"] += time.perf_counter() - c0
     if instance_dir is not None:
         inst.save(instance_dir / f"seed{seed:03d}")
-    k = inst.meta.n_classes
-    theta = make_theta(cfg.outcomes, cfg.nonstationarity, seeds, k, inst.meta.n_rounds)
-    model, oracle = OutcomeModel(cfg.outcomes, seeds, theta), GreedyOracle()
-    channel = EmergencyChannel(cfg.emergency, seeds, inst.meta.n_rounds) if cfg.emergency is not None else None
-    common = dict(timing=timing, delay=TaskDelay(seeds, cfg.max_delay_rounds), emergency=channel)
+    k, oracle = inst.meta.n_classes, GreedyOracle()
+    common = dict(timing=timing, delay=world.delay, emergency=channel)
     h, n_sampled = inst.meta.n_rounds, cfg.exact.alpha_rounds
     sampler = AlphaSample(oracle, MilpOracle(cfg.exact.time_limit_s), {int(x) for x in np.linspace(1, h, n_sampled + 2)[1:-1].round()} if n_sampled < h else set(range(1, h + 1)))
     # the exact solutions are not part of the time of the oracle
