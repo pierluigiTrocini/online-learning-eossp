@@ -19,7 +19,7 @@ import yaml
 
 from eosol.core.emergency import EmergencyChannel
 from eosol.core.milp import MilpOracle
-from eosol.core.oracles import GreedyOracle, Oracle, plan_value
+from eosol.core.oracles import GreedyOracle, Oracle, dp_upper_bound, plan_value
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.plan import Plan, RoundProblem
 from eosol.core.theta import VaryingTheta, make_theta, prior_parameters
@@ -109,7 +109,7 @@ class AlphaSample:
             res, value = self._exact.solve_full(scores, problem), plan_value(scores, problem, plan)
             # the ratio to the bound is never optimistic, even when the solver is stopped
             ratio = value / res.bound if res.bound > 0 else 1.0
-            self.samples.append(dict(t=problem.t, greedy=round(value, 6), exact=round(res.value, 6), bound=round(res.bound, 6), ratio=round(ratio, 6), optimal=res.optimal))
+            self.samples.append(dict(t=problem.t, greedy=round(value, 6), exact=round(res.value, 6), bound=round(res.bound, 6), dp=round(dp_upper_bound(scores, problem)[0], 6), ratio=round(ratio, 6), optimal=res.optimal))
         return plan
 
 
@@ -131,6 +131,7 @@ class Results:
         ratios = [x["ratio"] for x in samples]
         alpha = min(ratios)
         out = dict(alpha=dict(min=alpha, mean=round(float(np.mean(ratios)), 6), n_rounds=len(ratios), n_not_proven=sum(not x["optimal"] for x in samples)), note=ALPHA)
+        out["dp_over_exact"] = round(sum(x["dp"] for x in samples) / max(sum(x["bound"] for x in samples), 1e-12), 4)  # how loose the DP bound is
         if self.config.exact.reference:
             names = dict.fromkeys(r["learner"] for r in self.rows if r["learner"] != EXACT_REFERENCE)
             stats = {n: mean_and_stderr(alpha_regret(self.rows, n, alpha)) for n in names}

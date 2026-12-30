@@ -44,6 +44,7 @@ def main() -> None:
     if summary["exact"]:
         a = summary["exact"]["alpha"]
         print(f"α of the greedy oracle: min {a['min']:.4f}, mean {a['mean']:.4f} on {a['n_rounds']} rounds ({a['n_not_proven']} not proven optimal)")
+        print(f"DP bound per satellite: {summary['exact']['dp_over_exact']:.2f} times the optimum")
         for name, s in summary["exact"].get("alpha_regret", {}).items():
             print(f"  α-regret {name:<18}{s['mean']:>10.2f}" + (f" ± {s['stderr']:.2f}" if s["stderr"] is not None else ""))
     print(f"times: {summary['timing']}")

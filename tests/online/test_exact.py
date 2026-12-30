@@ -10,8 +10,8 @@ from problems import problem, random_problem
 from pydantic import ValidationError
 
 from eosol.core.milp import MilpOracle
-from eosol.core.oracles import EnumerationOracle, GreedyOracle, plan_value
-from eosol.core.plan import Plan, validate_plan
+from eosol.core.oracles import EnumerationOracle, GreedyOracle, dp_upper_bound, plan_value
+from eosol.core.plan import Plan, find_violations, validate_plan
 from eosol.online.config import OnlineConfig, load_online_config
 from eosol.online.regret import EXACT_REFERENCE, alpha_regret
 from eosol.online.runner import run_experiment, run_seed
@@ -79,3 +79,31 @@ def test_exact_comparisons_do_not_change_the_learners():
 def test_exact_section_is_checked(exact):
     with pytest.raises(ValidationError):
         small(exact=exact)
+
+
+# --- D5: dynamic programming per satellite -----------------------------------------------
+
+
+def test_dp_is_above_the_optimum():
+    rng, milp = np.random.default_rng(12), MilpOracle(20)
+    for _ in range(80):
+        prob = random_problem(rng)
+        s = rng.uniform(-0.2, 1, len(prob))
+        value, paths = dp_upper_bound(s, prob)
+        assert value >= milp.solve_full(s, prob).value - 1e-6
+        assert value == pytest.approx(sum(s[prob.index[x]] for path in paths for x in path))
+        broken = {v.constraint for v in find_violations(prob, Plan(tuple(map(tuple, paths))))}
+        assert broken <= {"(9)", "(12)", "(13)"}
+
+
+def test_dp_is_exact_without_coupling():
+    """One satellite, distinct targets and ample budgets: the bound is the optimum."""
+    rng = np.random.default_rng(13)
+    for _ in range(40):
+        prob = problem([0] * 10, range(10), 10 * rng.choice(60, 10, replace=False), rng.uniform(-45, 45, 10), memory=100, energy=1e9)
+        s = rng.uniform(-0.2, 1, 10)
+        assert dp_upper_bound(s, prob)[0] == pytest.approx(plan_value(s, prob, EnumerationOracle().solve(s, prob)), abs=1e-9)
+
+
+def test_dp_on_an_empty_problem():
+    assert dp_upper_bound(np.empty(0), problem([], [], [], [], n_sat=2)) == (0.0, [[], []])

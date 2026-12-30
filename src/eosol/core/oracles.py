@@ -10,7 +10,7 @@ from typing import Protocol
 
 import numpy as np
 
-from eosol.core.plan import TOL, Plan, RoundProblem, find_violations
+from eosol.core.plan import END, START, TOL, Plan, RoundProblem, find_violations
 from eosol.core.transitions import pointing_angle_deg, slew_time_s, transition_time_s
 
 
@@ -133,3 +133,40 @@ class EnumerationOracle:
 
         extend(0, 0.0, frozenset(), ())
         return Plan(best[1])
+
+
+def dp_upper_bound(scores: np.ndarray, problem: RoundProblem) -> tuple[float, list[list[str]]]:
+    """Upper bound of a round: the best path of each satellite on its DAG (A3), (A5), (10).
+
+    It ignores what couples tasks and satellites, that is (9), (12) and (13), so the paths may
+    not form a feasible plan. Dynamic programming, linear in the number of arcs.
+
+    Returns:
+        The sum of the values, and the task ids of the path of every satellite.
+    """
+    s, p = check_scores(scores, problem), problem.tasks
+    total, paths = 0.0, []
+    for j in range(len(problem.satellites)):
+        a = problem.arcs(j)
+        inner = np.flatnonzero((a.tail >= 0) & (a.head >= 0))
+        inner = inner[np.lexsort((a.tail[inner], a.head[inner]))]
+        tails, heads = a.tail[inner], a.head[inner]
+        best = np.full(len(p), -np.inf)  # largest value of a path that ends in the task
+        previous = np.full(len(p), START)
+        reachable = a.head[(a.tail == START) & (a.head != END)]
+        best[reachable] = s[reachable]
+        nodes = np.flatnonzero(p.sat == j)
+        for n in nodes[np.argsort(p.start_s[nodes], kind="stable")].tolist():
+            before = tails[np.searchsorted(heads, n) : np.searchsorted(heads, n, side="right")]
+            if len(before):
+                m = int(before[np.argmax(best[before])])
+                if best[m] + s[n] > best[n]:
+                    best[n], previous[n] = best[m] + s[n], m
+        path, at = [], int(nodes[np.argmax(best[nodes])]) if len(nodes) else START
+        if at != START and best[at] > 0:
+            total += float(best[at])
+            while at != START:
+                path.append(p.task_id[at])
+                at = int(previous[at])
+        paths.append(path[::-1])
+    return total, paths
