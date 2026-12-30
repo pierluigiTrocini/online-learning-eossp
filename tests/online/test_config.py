@@ -38,12 +38,14 @@ def test_the_files_agree():
 
 
 def test_the_wide_files_agree():
-    """Three environments that differ only in θ, with the learners, the delay and the satellites of the small ones."""
+    """Three environments that differ only in θ, with the tuned learners, and the delay and the satellites of the small ones."""
+    tuned = [("ucb_window", 40, 0.1), ("ucb_window_xi15", 40, 1.5), ("ts_window", 80, None), ("ucb_no_window", None, 0.2), ("priority_quality", None, None)]
     wide = {x: load_online_config(CONFIGS / f"wide_{x}.yaml") for x in ("stationary", "piecewise", "drift")}
     assert len({x.model_copy(update={"name": "", "nonstationarity": None}).model_dump_json() for x in wide.values()}) == 1
     for kind, x in wide.items():
         bench = load_online_config(CONFIGS / f"bench_{kind}.yaml")
-        assert (x.learners, x.max_delay_rounds, x.outcomes, x.instance.satellite) == (bench.learners, bench.max_delay_rounds, bench.outcomes, bench.instance.satellite)
+        assert [(s.label, getattr(s, "window", None), getattr(s, "xi", None)) for s in x.learners] == tuned
+        assert (x.max_delay_rounds, x.outcomes, x.instance.satellite) == (bench.max_delay_rounds, bench.outcomes, bench.instance.satellite)
         assert (x.nonstationarity is None) == (kind == "stationary") and x.instance.n_classes == 72
 
 

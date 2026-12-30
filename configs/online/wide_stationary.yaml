@@ -2,11 +2,11 @@
 schema_version: 2
 name: wide_stationary
 n_seeds: 20                # one instance, one θ and one realization of the outcomes per seed
-learners:                  # known_theta (π*) always runs; W and ξ are provisional
+learners:                  # known_theta (π*) always runs; W and ξ tuned on the seeds 1000-1019 (scripts/tune_learners.py)
   - {label: ucb_window,       kind: ucb,      window: 40,   xi: 0.1}
-  - {label: ucb_window_xi15,  kind: ucb,      window: 40,   xi: 1.5}
-  - {label: ts_window,        kind: thompson, window: 40}
-  - {label: ucb_no_window,    kind: ucb,      window: null, xi: 0.1}
+  - {label: ucb_window_xi15,  kind: ucb,      window: 40,   xi: 1.5}  # not tuned: a reference with a wide bonus
+  - {label: ts_window,        kind: thompson, window: 80}
+  - {label: ucb_no_window,    kind: ucb,      window: null, xi: 0.2}
   - {label: priority_quality, kind: priority_quality}
 oracle: {kind: greedy}     # or {kind: milp, time_limit_s: 60}
 instance:

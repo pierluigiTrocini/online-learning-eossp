@@ -70,7 +70,8 @@ class Exact(_Strict):
         return self
 
 
-#: Learners of the thesis and their references. W = 40 and ξ = 0.1 are provisional, until they are tuned.
+#: Learners of the thesis and their references. The values are the first
+#: ones tried, with 8 classes; those tuned for 72 classes are in configs/online/wide_*.yaml.
 DEFAULT_LEARNERS: list[LearnerSpec] = [
     UcbLearner(label="ucb_window", window=40, xi=0.1),
     UcbLearner(label="ucb_window_xi15", window=40, xi=1.5),
