@@ -8,7 +8,7 @@ from typing import Literal
 import yaml
 from pydantic import Field, model_validator
 
-from eosol.config.models import Outcomes, Satellite, _Strict
+from eosol.config.models import NonStationarity, Outcomes, Satellite, _Strict
 
 
 class SyntheticInstance(_Strict):
@@ -61,6 +61,14 @@ class OnlineConfig(_Strict):
     instance: SyntheticInstance
     outcomes: Outcomes = Outcomes()
     max_delay_rounds: int = Field(default=0, ge=0, description="δ_max (A15). δ_p is uniform in 0..δ_max and depends only on the task.")
+
+    nonstationarity: NonStationarity | None = Field(default=None, description="θ, priorities and E^C that change with the round; omitted = stationary.")
+
+    @model_validator(mode="after")
+    def _check_changes(self) -> OnlineConfig:
+        if self.nonstationarity is not None:
+            self.nonstationarity.check(self.instance.n_rounds, self.instance.n_classes)
+        return self
 
     @model_validator(mode="after")
     def _unique_learners(self) -> OnlineConfig:

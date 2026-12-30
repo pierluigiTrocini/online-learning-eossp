@@ -19,10 +19,10 @@ import yaml
 
 from eosol.core.oracles import GreedyOracle, Oracle
 from eosol.core.outcomes import OutcomeModel
-from eosol.core.theta import StationaryTheta, draw_theta, prior_parameters
+from eosol.core.theta import VaryingTheta, make_theta, prior_parameters
 from eosol.online.config import OnlineConfig
 from eosol.online.env import OnlineEnv, RoundResult, TaskDelay
-from eosol.online.instance import MIN_COMPETITION, Instance, competition_ratio
+from eosol.online.instance import MIN_COMPETITION, Instance, competition_ratio, with_changes
 from eosol.online.learners import UCB, KnownTheta, Learner, Priority, PriorityQuality, RandomScores, ThompsonSampling
 from eosol.online.regret import COLUMNS, REFERENCE, REFERENCE_LABEL, regret_rows, summarize
 from eosol.online.synthetic import generate_instance
@@ -34,6 +34,9 @@ NOTES = [
     "The approximation ratio α of the greedy oracle has not been estimated: these values are not an α-regret (A24).",
     "Conclusions hold for the abstract model, not for a real satellite.",
 ]
+
+
+STATIONARY_LEARNERS = "θ changes during the episode, but Thompson sampling and UCB assume it constant: they only exercise the pipeline."
 
 
 def make_learner(name: str, cfg: OnlineConfig, n_classes: int, seeds: SeedManager) -> Learner:
@@ -111,20 +114,20 @@ class Results:
                 **{f"{k}_ms_per_round_and_learner": round(1e3 * self.timing[k] / episodes / n_learners, 3) for k in ("environment", "learner", "oracle")},
                 total_s=round(sum(self.timing.values()), 2),
             ),
-            notes=NOTES,
+            notes=NOTES + ([STATIONARY_LEARNERS] if self.config.nonstationarity and self.config.nonstationarity.theta != "stationary" else []),
         )
 
 
 def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path | None = None) -> tuple[list[dict], dict]:
     """π* and every learner of the config on the realization ``seed``."""
     seeds, c0 = SeedManager(seed), time.perf_counter()
-    inst = generate_instance(cfg.instance, seeds, cfg.name)
+    inst = with_changes(generate_instance(cfg.instance, seeds, cfg.name), cfg.nonstationarity)
     timing["generation"] += time.perf_counter() - c0
     if instance_dir is not None:
         inst.save(instance_dir / f"seed{seed:03d}")
     k = inst.meta.n_classes
-    theta = draw_theta(cfg.outcomes, seeds, k)
-    model, oracle = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(theta)), GreedyOracle()
+    theta = make_theta(cfg.outcomes, cfg.nonstationarity, seeds, k, inst.meta.n_rounds)
+    model, oracle = OutcomeModel(cfg.outcomes, seeds, theta), GreedyOracle()
     common = dict(timing=timing, delay=TaskDelay(seeds, cfg.max_delay_rounds))
     reference = run_episode(inst, model, KnownTheta(model), oracle, **common)
     rows = regret_rows(seed, REFERENCE, reference, reference)
@@ -134,9 +137,12 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
     visible = [len(np.unique(p.target)) for p in inst.rounds]
     capacity = np.mean(visible) / ratio if ratio else np.inf  # images per round
     info = dict(
-        seed=seed, theta=[round(float(x), 6) for x in theta], n_targets=len(inst.targets), n_tasks=sum(len(p) for p in inst.rounds),
+        seed=seed, theta=[round(float(x), 6) for x in theta.theta(1)], n_targets=len(inst.targets), n_tasks=sum(len(p) for p in inst.rounds),
         competition_ratio=round(ratio, 4), competition_along_reference=round(float(np.mean([r.n_visible for r in reference]) / capacity), 4),
     )
+    if isinstance(theta, VaryingTheta):  # ``theta`` is θ_1; the path is a function of config and seed
+        info["theta_variation"] = round(theta.variation, 6)
+        info["theta_changes"] = [t + 2 for t in np.flatnonzero(np.abs(np.diff(theta.path, axis=0)).max(axis=1)).tolist()] if cfg.nonstationarity.theta == "piecewise" else None
     return rows, info
 
 

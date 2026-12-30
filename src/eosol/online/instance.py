@@ -11,12 +11,13 @@ satellite, target and start time.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
 import numpy as np
 
-from eosol.config.models import Slew
+from eosol.config.models import NonStationarity, Slew
+from eosol.core.events import energy_fraction, priority_at
 from eosol.core.platform import SatelliteParams
 from eosol.core.tasks import RoundTasks, make_round_tasks, task_id
 
@@ -66,10 +67,11 @@ class Instance:
     energy_budget: np.ndarray  # E^C [J], shape (J, H): exogenous and known
     targets: Targets
     rounds: tuple[RoundTasks, ...]
+    priority_by_round: np.ndarray | None = None  # ρ_i,t, shape (H, I); None = constant
 
     def priority_at(self, t: int) -> np.ndarray:
-        """ρ of every target in round ``t`` (1-based). Constant for now; always read it here."""
-        return self.targets.priority
+        """ρ of every target in round ``t`` (1-based). Always read it here."""
+        return self.targets.priority if self.priority_by_round is None else self.priority_by_round[t - 1]
 
     def validate(self) -> Instance:
         """Return self, or raise :class:`InvalidInstance` with the list of problems."""
@@ -94,6 +96,9 @@ class Instance:
             err.append(f"target cells must be in [0, K = {m.n_classes})")
         if not ((tg.priority >= 0) & (tg.priority <= 1)).all():
             err.append("priorities must be in [0, 1]")
+        x = self.priority_by_round
+        if x is not None and (x.shape != (m.n_rounds, len(tg)) or not ((x >= 0) & (x <= 1)).all()):
+            err.append(f"priority_by_round must have shape (H, I) = {(m.n_rounds, len(tg))} and values in [0, 1]")
         if not (tg.deadline_s >= tg.arrival_s).all():
             err.append("a deadline comes before its arrival")
         seen: set[str] = set()
@@ -144,6 +149,8 @@ class Instance:
         for f in fields(RoundTasks):
             if f.name != "task_id":
                 arrays[f"tasks.{f.name}"] = np.concatenate([getattr(p, f.name) for p in self.rounds])
+        if self.priority_by_round is not None:
+            arrays["priority_by_round"] = self.priority_by_round
         np.savez_compressed(
             folder / "arrays.npz", memory_budget=self.memory_budget, energy_budget=self.energy_budget,
             tasks_per_round=np.array([len(p) for p in self.rounds]), **arrays,
@@ -162,14 +169,27 @@ class Instance:
         for lo, hi in zip(np.r_[0, ends[:-1]], ends):
             cols = [a[f"tasks.{f.name}"][lo:hi] for f in fields(RoundTasks) if f.name != "task_id"]
             rounds.append(make_round_tasks(names, targets.target_id, *cols))
-        return cls(InstanceMeta(**raw["meta"]), sats, a["memory_budget"], a["energy_budget"], targets, tuple(rounds)).validate()
+        return cls(InstanceMeta(**raw["meta"]), sats, a["memory_budget"], a["energy_budget"], targets, tuple(rounds), a.get("priority_by_round")).validate()
+
+
+def with_changes(inst: Instance, change: NonStationarity | None) -> Instance:
+    """Instance with the priority events and the loss of E^C of ``change`` (θ is not part of it)."""
+    if change is None:
+        return inst
+    h, tg = inst.meta.n_rounds, inst.targets
+    fraction = np.array([energy_fraction(change, t, h) for t in range(1, h + 1)])
+    rho = np.stack([priority_at(tg.priority, tg.cell, change, t) for t in range(1, h + 1)]) if change.priority_events else None
+    return replace(inst, energy_budget=inst.energy_budget * fraction, priority_by_round=rho).validate()
 
 
 def same_instance(a: Instance, b: Instance) -> bool:
     """Equality of content (arrays compared element by element)."""
     if (a.meta, a.satellites, a.targets.target_id, len(a.rounds)) != (b.meta, b.satellites, b.targets.target_id, len(b.rounds)):
         return False
+    if (a.priority_by_round is None) != (b.priority_by_round is None):
+        return False
     pairs = [(a.memory_budget, b.memory_budget), (a.energy_budget, b.energy_budget)]
+    pairs += [(a.priority_by_round, b.priority_by_round)] if a.priority_by_round is not None else []
     pairs += [(getattr(a.targets, f.name), getattr(b.targets, f.name)) for f in fields(Targets) if f.name != "target_id"]
     pairs += [(getattr(p, f.name), getattr(q, f.name)) for p, q in zip(a.rounds, b.rounds) for f in fields(RoundTasks)]
     return all(np.array_equal(x, y) for x, y in pairs)
