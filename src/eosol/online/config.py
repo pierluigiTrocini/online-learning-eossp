@@ -42,6 +42,20 @@ class SyntheticInstance(_Strict):
         return self
 
 
+class Exact(_Strict):
+    """Comparisons with exact solvers. They do not change the results of the learners."""
+
+    alpha_rounds: int = Field(default=0, ge=0, description="Rounds per seed, evenly spaced along π*, solved exactly to estimate α.")
+    reference: bool = Field(default=False, description="Also run π* with the exact oracle on every round: gives the α-regret (A24). Small instances only.")
+    time_limit_s: float = Field(default=60.0, gt=0, description="Limit of the solver for each round [s].")
+
+    @model_validator(mode="after")
+    def _needs_alpha(self) -> Exact:
+        if self.reference and not self.alpha_rounds:
+            raise ValueError("reference needs alpha_rounds > 0: the α-regret uses the estimated α")
+        return self
+
+
 LearnerName = Literal["priority", "priority_quality", "random", "thompson", "ucb"]
 
 
@@ -61,13 +75,14 @@ class OnlineConfig(_Strict):
     instance: SyntheticInstance
     outcomes: Outcomes = Outcomes()
     max_delay_rounds: int = Field(default=0, ge=0, description="δ_max (A15). δ_p is uniform in 0..δ_max and depends only on the task.")
-
     nonstationarity: NonStationarity | None = Field(default=None, description="θ, priorities and E^C that change with the round; omitted = stationary.")
-
     emergency: Emergency | None = Field(default=None, description="Rounds whose plan is imposed; omitted = none.")
+    exact: Exact = Exact()
 
     @model_validator(mode="after")
     def _check_changes(self) -> OnlineConfig:
+        if self.exact.alpha_rounds > self.instance.n_rounds:
+            raise ValueError("alpha_rounds cannot exceed n_rounds")
         if self.emergency is not None:
             self.emergency.check(self.instance.n_rounds)
         if self.nonstationarity is not None:

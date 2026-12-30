@@ -16,6 +16,7 @@ from eosol.online.env import RoundResult
 
 REFERENCE = "known_theta"
 REFERENCE_LABEL = "known θ, greedy oracle"
+EXACT_REFERENCE = "known_theta_exact"  # π* of (A19), with the exact oracle
 
 #: Columns of ``rounds.csv``.
 COLUMNS = (
@@ -51,6 +52,14 @@ def mean_and_stderr(x: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
     """Mean over the seeds (first axis) and its standard error; None with a single seed."""
     n = len(x)
     return x.mean(axis=0), x.std(axis=0, ddof=1) / np.sqrt(n) if n > 1 else None
+
+
+def alpha_regret(rows: Sequence[dict], learner: str, alpha: float) -> np.ndarray:
+    """α-regret (A24) of each seed: α·Σ μ(π*) − Σ μ(π), with π* on the exact oracle."""
+    def total(name: str) -> np.ndarray:
+        return cumulative([{**r, "mean_reward": r["mean_reward"] * r["controlled"]} for r in rows if r["learner"] == name], name, "mean_reward")[:, -1]
+
+    return alpha * total(EXACT_REFERENCE) - total(learner)
 
 
 def summarize(rows: Sequence[dict]) -> dict[str, dict]:

@@ -130,6 +130,8 @@ The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row 
 
 `configs/online/synthetic_full.yaml` adds delayed feedback, a θ that changes three times, a priority event, a loss of the energy budget and emergency rounds.
 
+The optional section `exact` compares the greedy oracle with the integer model (8)–(13), solved by HiGHS: `alpha_rounds` solves some rounds per seed to estimate α, and `reference` also runs π* with the exact oracle, which gives the α-regret on small instances.
+
 ## Third-party components
 
 BSK-RL (MIT), Basilisk (ISC), Natural Earth coastlines (public domain) and uPlot (MIT). Details are in [NOTICE](NOTICE).

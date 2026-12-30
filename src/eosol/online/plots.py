@@ -60,5 +60,5 @@ def plot_regret(res: Results, path: str | Path) -> None:
     n = len(res.seeds)
     band = "band: ± 1 standard error" if n > 1 else "one seed: no band"
     fig.suptitle(f"{res.config.name}: mean over {n} seed{'s' * (n > 1)}, {band}", x=0.01, ha="left", color=_INK, fontsize=12)
-    fig.supxlabel("π* is myopic and uses the greedy oracle: it is not an upper bound, the regret may be negative. α not estimated.", x=0.01, ha="left", color=_MUTED, fontsize=8.5)
+    fig.supxlabel("π* is myopic and uses the greedy oracle: it is not an upper bound, the regret may be negative. This is not an α-regret (A24).", x=0.01, ha="left", color=_MUTED, fontsize=8.5)
     fig.savefig(path, dpi=150)

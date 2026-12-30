@@ -18,25 +18,26 @@ import numpy as np
 import yaml
 
 from eosol.core.emergency import EmergencyChannel
-from eosol.core.oracles import GreedyOracle, Oracle
+from eosol.core.milp import MilpOracle
+from eosol.core.oracles import GreedyOracle, Oracle, plan_value
 from eosol.core.outcomes import OutcomeModel
+from eosol.core.plan import Plan, RoundProblem
 from eosol.core.theta import VaryingTheta, make_theta, prior_parameters
 from eosol.online.config import OnlineConfig
 from eosol.online.env import OnlineEnv, RoundResult, TaskDelay
 from eosol.online.instance import MIN_COMPETITION, Instance, competition_ratio, with_changes
 from eosol.online.learners import UCB, KnownTheta, Learner, Priority, PriorityQuality, RandomScores, ThompsonSampling
-from eosol.online.regret import COLUMNS, REFERENCE, REFERENCE_LABEL, regret_rows, summarize
+from eosol.online.regret import COLUMNS, EXACT_REFERENCE, REFERENCE, REFERENCE_LABEL, alpha_regret, mean_and_stderr, regret_rows, summarize
 from eosol.online.synthetic import generate_instance
 from eosol.provenance import git_commit, git_dirty, package_versions
 from eosol.seeding import SeedManager
 
 NOTES = [
     f"Regret is measured against π* = '{REFERENCE_LABEL}'. π* is myopic and uses the same greedy oracle: it is not an upper bound and the regret may be negative.",
-    "The approximation ratio α of the greedy oracle has not been estimated: these values are not an α-regret (A24).",
     "Conclusions hold for the abstract model, not for a real satellite.",
 ]
-
-
+NO_ALPHA = "The approximation ratio α of the greedy oracle has not been estimated: these values are not an α-regret (A24)."
+ALPHA = "α is the smallest ratio observed on the sampled rounds, along π*: an empirical estimate, not a guarantee."
 STATIONARY_LEARNERS = "θ changes during the episode, but Thompson sampling and UCB assume it constant: they only exercise the pipeline."
 
 
@@ -90,6 +91,28 @@ def run_episode(
     return results
 
 
+class AlphaSample:
+    """Oracle of π* that also solves some rounds exactly, to estimate α. The plans stay greedy.
+
+    Args:
+        oracle: Oracle whose plans are returned.
+        exact: Exact oracle.
+        rounds: Rounds to sample.
+    """
+
+    def __init__(self, oracle: Oracle, exact: MilpOracle, rounds: set[int]) -> None:
+        self.name, self._oracle, self._exact, self._rounds, self.samples = oracle.name, oracle, exact, rounds, []
+
+    def solve(self, scores: np.ndarray, problem: RoundProblem) -> Plan:
+        plan = self._oracle.solve(scores, problem)
+        if problem.t in self._rounds:
+            res, value = self._exact.solve_full(scores, problem), plan_value(scores, problem, plan)
+            # the ratio to the bound is never optimistic, even when the solver is stopped
+            ratio = value / res.bound if res.bound > 0 else 1.0
+            self.samples.append(dict(t=problem.t, greedy=round(value, 6), exact=round(res.value, 6), bound=round(res.bound, 6), ratio=round(ratio, 6), optimal=res.optimal))
+        return plan
+
+
 @dataclass
 class Results:
     """Rows of every seed and learner, plus one record per seed."""
@@ -100,9 +123,25 @@ class Results:
     per_seed: list[dict]
     timing: Counter  # [s], over all seeds
 
+    def exact_summary(self) -> dict | None:
+        """Estimate of α and α-regret; None when no round was solved exactly."""
+        samples = [x for s in self.per_seed for x in s.get("alpha", [])]
+        if not samples:
+            return None
+        ratios = [x["ratio"] for x in samples]
+        alpha = min(ratios)
+        out = dict(alpha=dict(min=alpha, mean=round(float(np.mean(ratios)), 6), n_rounds=len(ratios), n_not_proven=sum(not x["optimal"] for x in samples)), note=ALPHA)
+        if self.config.exact.reference:
+            names = dict.fromkeys(r["learner"] for r in self.rows if r["learner"] != EXACT_REFERENCE)
+            stats = {n: mean_and_stderr(alpha_regret(self.rows, n, alpha)) for n in names}
+            out["alpha_regret"] = {n: dict(mean=round(float(m), 6), stderr=None if e is None else round(float(e), 6)) for n, (m, e) in stats.items()}
+            out["reference_not_proven"] = sum(s["exact_not_proven"] for s in self.per_seed)
+        return out
+
     def summary(self) -> dict:
+        exact = self.exact_summary()
         ratio = float(np.mean([s["competition_ratio"] for s in self.per_seed]))
-        n_learners = len(self.config.learners) + 1
+        n_learners = len(self.config.learners) + (not self.config.exact.alpha_rounds)  # π* is timed only without exact rounds
         episodes = len(self.seeds) * self.config.instance.n_rounds
         return dict(
             name=self.config.name, n_seeds=len(self.seeds), seeds=self.seeds, n_rounds=self.config.instance.n_rounds,
@@ -117,7 +156,8 @@ class Results:
                 **{f"{k}_ms_per_round_and_learner": round(1e3 * self.timing[k] / episodes / n_learners, 3) for k in ("environment", "learner", "oracle")},
                 total_s=round(sum(self.timing.values()), 2),
             ),
-            notes=NOTES + ([STATIONARY_LEARNERS] if self.config.nonstationarity and self.config.nonstationarity.theta != "stationary" else []),
+            exact=exact,
+            notes=NOTES + ([] if exact else [NO_ALPHA]) + ([STATIONARY_LEARNERS] if self.config.nonstationarity and self.config.nonstationarity.theta != "stationary" else []),
         )
 
 
@@ -133,10 +173,16 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
     model, oracle = OutcomeModel(cfg.outcomes, seeds, theta), GreedyOracle()
     channel = EmergencyChannel(cfg.emergency, seeds, inst.meta.n_rounds) if cfg.emergency is not None else None
     common = dict(timing=timing, delay=TaskDelay(seeds, cfg.max_delay_rounds), emergency=channel)
-    reference = run_episode(inst, model, KnownTheta(model), oracle, **common)
+    h, n_sampled = inst.meta.n_rounds, cfg.exact.alpha_rounds
+    sampler = AlphaSample(oracle, MilpOracle(cfg.exact.time_limit_s), {int(x) for x in np.linspace(1, h, n_sampled + 2)[1:-1].round()} if n_sampled < h else set(range(1, h + 1)))
+    # the exact solutions are not part of the time of the oracle
+    reference = run_episode(inst, model, KnownTheta(model), sampler, **({**common, "timing": Counter()} if n_sampled else common))
     rows = regret_rows(seed, REFERENCE, reference, reference)
     for name in cfg.learners:
         rows += regret_rows(seed, name, run_episode(inst, model, make_learner(name, cfg, k, seeds), oracle, **common), reference)
+    if cfg.exact.reference:
+        exact = MilpOracle(cfg.exact.time_limit_s)
+        rows += regret_rows(seed, EXACT_REFERENCE, run_episode(inst, model, KnownTheta(model), exact, **{**common, "timing": Counter()}), reference)
     ratio = competition_ratio(inst)
     visible = [len(np.unique(p.target)) for p in inst.rounds]
     capacity = np.mean(visible) / ratio if ratio else np.inf  # images per round
@@ -144,6 +190,10 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
         seed=seed, theta=[round(float(x), 6) for x in theta.theta(1)], n_targets=len(inst.targets), n_tasks=sum(len(p) for p in inst.rounds),
         competition_ratio=round(ratio, 4), competition_along_reference=round(float(np.mean([r.n_visible for r in reference]) / capacity), 4),
     )
+    if n_sampled:
+        info["alpha"] = sampler.samples
+    if cfg.exact.reference:
+        info["exact_not_proven"] = exact.n_unproven
     if channel is not None:
         info["emergency_rounds"] = sorted(channel.rounds)
     if isinstance(theta, VaryingTheta):  # ``theta`` is θ_1; the path is a function of config and seed

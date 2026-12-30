@@ -41,6 +41,11 @@ def main() -> None:
     print(f"competition ratio: {ratio['instance']} (along π*: {ratio['along_reference']})")
     if ratio["warning"]:
         print(f"WARNING: competition ratio {ratio['warning']}", file=sys.stderr)
+    if summary["exact"]:
+        a = summary["exact"]["alpha"]
+        print(f"α of the greedy oracle: min {a['min']:.4f}, mean {a['mean']:.4f} on {a['n_rounds']} rounds ({a['n_not_proven']} not proven optimal)")
+        for name, s in summary["exact"].get("alpha_regret", {}).items():
+            print(f"  α-regret {name:<18}{s['mean']:>10.2f}" + (f" ± {s['stderr']:.2f}" if s["stderr"] is not None else ""))
     print(f"times: {summary['timing']}")
     print(*(f"note: {n}" for n in summary["notes"]), sep="\n")
     print(f"results: {out}")
