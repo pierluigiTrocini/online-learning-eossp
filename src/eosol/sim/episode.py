@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from eosol.config.models import ScenarioConfig
+from eosol.core.outcomes import OutcomeModel
+from eosol.core.theta import StationaryTheta, draw_theta
 from eosol.logging.events import EventSink
 from eosol.policies.demo import make_policy
 from eosol.policies.plans import make_plan_policy
@@ -23,6 +25,11 @@ from eosol.sim.round_env import RoundEnv
 from eosol.sim.tasks import TaskCatalog
 
 __all__ = ["EpisodeStopped", "run_episode"]
+
+
+def make_outcomes(cfg: ScenarioConfig, seeds: SeedManager) -> OutcomeModel:
+    """True outcome model of the scenario. Same seed, prior and K: same θ as the abstract level."""
+    return OutcomeModel(cfg.outcomes, seeds, StationaryTheta(draw_theta(cfg.outcomes, seeds, cfg.cells.n_classes)))
 
 
 def run_episode(
@@ -59,7 +66,7 @@ def run_episode(
 
     loop = StepLoop(cfg, built, recorder, on_step)
     if cfg.features.round_env:
-        env = RoundEnv(loop, cfg.horizon.n_rounds, catalog, joint_plan=joint)
+        env = RoundEnv(loop, cfg.horizon.n_rounds, catalog, joint_plan=joint, outcomes=make_outcomes(cfg, seeds) if cfg.features.ground_reward else None)
         obs, info = env.reset()
         over = info["stopped"]
         while not over:
@@ -74,6 +81,9 @@ def run_episode(
     summary = recorder.finish(loop.sim_time, loop.stopped)
     if joint:
         summary.update(n_planned=env.n_planned, n_executed=env.n_executed)
+    if joint and env.ground is not None:
+        g = env.ground
+        summary.update(reward=round(g.reward, 6), n_successes=g.n_successes, n_late=g.n_late)
     t_wall_end = time.perf_counter()
     summary["timing"] = dict(
         build_and_reset_s=round(t_wall_reset - t_wall0, 3),

@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from eosol.core.outcomes import Feedback
+from eosol.core.outcomes import Feedback, OutcomeModel
 from eosol.core.plan import Plan, plan_consumption, validate_plan
 from eosol.policies.demo import DemoPolicy
-from eosol.sim.executor import PlanExecutor
+from eosol.sim.executor import PlanExecutor, PlannedTask
+from eosol.sim.ground import GroundSegment
 from eosol.sim.problem import ProblemBuilder
 from eosol.sim.recorder import StepLoop, rounded
 from eosol.sim.tasks import Task, TaskCatalog
@@ -32,9 +33,14 @@ class RoundEnv:
         n_rounds: T, number of rounds of the episode.
         catalog: Task catalogue (R2, ``features.cells``), or ``None``.
         joint_plan: Accept joint plans (R3); needs the catalogue.
+        outcomes: True outcome model: the reward is computed on the ground (R4). ``None``
+            = no outcomes and no feedback; it needs ``joint_plan``.
     """
 
-    def __init__(self, loop: StepLoop, n_rounds: int, catalog: TaskCatalog | None = None, joint_plan: bool = False) -> None:
+    def __init__(
+        self, loop: StepLoop, n_rounds: int, catalog: TaskCatalog | None = None, joint_plan: bool = False,
+        outcomes: OutcomeModel | None = None,
+    ) -> None:
         self.loop, self.n_rounds = loop, n_rounds
         self.period_s = loop.built.round_period_s
         self.t = 0  # last completed (or interrupted) round
@@ -49,11 +55,18 @@ class RoundEnv:
             targets = {t.name: t for t in loop.env.scenario.targets}
             self.executor = PlanExecutor(loop.cfg.satellite, targets, self._task_done)
             loop.on_acquisition = self.executor.acquired
+        self.ground: GroundSegment | None = None
+        if outcomes is not None:
+            g, bits = loop.cfg.ground, {n: float(s.sat_args["instrumentBaudRate"]) for n, s in loop.rec.sats.items()}
+            self.ground = GroundSegment(outcomes, bits, lambda row: loop.rec.sink.emit("feedback", row), g.max_delay_rounds, g.check_rounds)
+            loop.on_downlink = lambda sat, b, time: self.ground.downlinked(sat, b, time, self.t + 1)
 
-    def _task_done(self, task) -> None:
+    def _task_done(self, task: PlannedTask) -> None:
         """A planned task has been executed or lost."""
         self.n_executed += task.t_image is not None
         self.loop.rec.sink.emit("plans", task.row())
+        if self.ground is not None:
+            self.ground.task_done(task)
 
     def _resources(self) -> dict[str, dict[str, float]]:
         return {
@@ -64,10 +77,11 @@ class RoundEnv:
     def _obs(self) -> dict[str, Any]:
         """Observation of the next round: index, nominal bounds, satellite resources and tasks.
 
-        D_t is empty until feedback exists (R4), so a target already imaged stays available.
+        The tasks exclude the targets in D_t. Without ground reward (R4) D_t is empty, so a
+        target already imaged stays available.
         """
-        t = self.t + 1
-        self._tasks = [] if self.catalog is None or self._over else self.catalog.tasks_of_round(t)
+        t, served = self.t + 1, self.ground.known if self.ground is not None else frozenset()
+        self._tasks = [] if self.catalog is None or self._over else self.catalog.tasks_of_round(t, served)
         obs = dict(t=t, t0=(t - 1) * self.period_s, t1=t * self.period_s, satellites=self._resources(), tasks=self._tasks)
         if self.executor is not None:
             obs["problem"] = self._problem = None if self._over else self.problems.build(t, self._tasks)
@@ -104,7 +118,8 @@ class RoundEnv:
 
         Returns:
             ``(obs, feedback, terminated, truncated, info)``: observation of the following
-            round; feedback arrived in this round (always empty until R4); ``terminated``
+            round; feedback available at the start of that round (A15), empty without ground
+            reward; ``terminated``
             when a satellite is lost; ``truncated`` after round T or an early stop;
             ``info["t"]`` is the round just run.
         """
@@ -141,4 +156,7 @@ class RoundEnv:
         self._over = terminated or truncated
         if self._over and self.executor is not None:
             self.executor.finish({n for n, s in rec.sats.items() if not s.is_alive()})
-        return self._obs(), [], terminated, truncated, dict(t=t, complete=complete, stopped=loop.stopped)
+        feedback = self.ground.deliver(t) if self.ground is not None else []
+        if self._over and self.ground is not None:
+            self.ground.finish()
+        return self._obs(), feedback, terminated, truncated, dict(t=t, complete=complete, stopped=loop.stopped)

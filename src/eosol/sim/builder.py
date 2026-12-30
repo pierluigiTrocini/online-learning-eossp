@@ -21,7 +21,7 @@ from eosol.sim.scenario import FixedTargets, NoReward
 # BSK-RL warns at every command that names its target instead of an index: expected with joint plans
 logging.getLogger("bsk_rl.act.discrete_actions").addFilter(lambda r: "is not an integer" not in r.getMessage())
 
-_UNIMPLEMENTED_FEATURES = ("ground_reward", "nonstationarity", "emergency")
+_UNIMPLEMENTED_FEATURES = ("nonstationarity", "emergency")
 
 
 @dataclass

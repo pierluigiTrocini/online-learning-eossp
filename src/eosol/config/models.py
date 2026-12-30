@@ -131,6 +131,14 @@ class GroundStation(_Strict):
 class Ground(_Strict):
     min_elev_deg: float = Field(default=10.0, ge=0, lt=90, description="Same for all stations (BSK-RL).")
     stations: list[GroundStation] = Field(min_length=1)
+    max_delay_rounds: int = Field(default=3, ge=0, description="δ_max (A15). A later image is a physical divergence, worth 0.")
+    check_rounds: int = Field(default=0, ge=0, description="Rounds of quality check on the ground, after the downlink.")
+
+    @model_validator(mode="after")
+    def _delays(self) -> "Ground":
+        if self.check_rounds > self.max_delay_rounds:
+            raise ValueError("check_rounds cannot exceed max_delay_rounds: no feedback would arrive in time")
+        return self
 
 
 class Cells(_Strict):
@@ -145,6 +153,11 @@ class Cells(_Strict):
             if abs(span / self.gamma_deg - round(span / self.gamma_deg)) > 1e-9:
                 raise ValueError("gamma_deg must divide both 180 and 360")
         return self
+
+    @property
+    def n_classes(self) -> int:
+        """K."""
+        return round(180.0 / self.gamma_deg) * round(360.0 / self.gamma_deg)
 
 
 class Arrivals(_Strict):

@@ -38,7 +38,7 @@ features:
   round_env: true
   cells: true
   joint_plan: true
-  ground_reward: false
+  ground_reward: true
   nonstationarity: false
   emergency: false
 viz:

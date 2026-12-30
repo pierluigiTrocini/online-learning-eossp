@@ -216,6 +216,7 @@ class StepLoop:
         self.on_step = on_step
         self.finished = self.stopped = False
         self.on_acquisition: Callable[[str, str, float], None] | None = None  # (satellite, target, time)
+        self.on_downlink: Callable[[str, float, float], None] | None = None  # (satellite, bits, time)
         self._last_action: dict[str, Any] = {}
 
     @property
@@ -279,6 +280,8 @@ class StepLoop:
             drop = storage_before[name] - float(sat.dynamics.storage_level)
             if drop > 0 and self._last_action.get(name) == ACTION_DOWNLINK:
                 rec.downlink(name, t0, t1, drop, station_before[name])
+                if self.on_downlink is not None:
+                    self.on_downlink(name, drop, t1)
         rec.states(t1)
         rec.windows()
         self.finished = any(terminated.values()) or any(truncated.values()) or t1 >= self.built.time_limit_s

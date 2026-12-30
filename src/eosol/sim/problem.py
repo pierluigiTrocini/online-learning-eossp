@@ -28,7 +28,7 @@ class ProblemBuilder:
         self._target = {x: n for n, x in enumerate(self.target_ids)}
         self._cell = np.array([s.cell_id for s in built.targets], dtype=int)
         self._priority = np.array([s.priority for s in built.targets], dtype=float)
-        self._n_classes = round(180.0 / cfg.cells.gamma_deg) * round(360.0 / cfg.cells.gamma_deg)
+        self._n_classes = cfg.cells.n_classes
         self._quality = QualityModel(cfg.outcomes)
         self._memory = np.full(len(self.satellites), cfg.satellite.memory_budget)
         self._energy = np.full(len(self.satellites), cfg.satellite.energy_budget)
