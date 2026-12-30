@@ -7,7 +7,7 @@ seed gives the same Z and ξ. This module does not import BSK-RL.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from typing import Any
 
 import numpy as np
@@ -46,3 +46,34 @@ def start_times(t0: float, t1: float, duration_s: float, delta_s: float) -> np.n
     if last < s:
         return np.empty(0, dtype=int)
     return s + int(delta_s) * np.arange(int((last - s + 1e-9) // delta_s) + 1)
+
+
+@dataclass(frozen=True)
+class RoundTasks:
+    """Θ of one round before the availability filter (A4), one entry per task p."""
+
+    task_id: np.ndarray  # built-in ``str`` objects: they are the keys of (A17)
+    sat: np.ndarray  # index j
+    target: np.ndarray  # index of i(p)
+    start_s: np.ndarray  # t_p, whole seconds from the start of the episode
+    duration_s: np.ndarray  # d_p
+    off_nadir_deg: np.ndarray  # φ_p
+    pointing: np.ndarray  # (n, 3) unit vectors
+
+    def __len__(self) -> int:
+        return len(self.sat)
+
+    def take(self, index: np.ndarray) -> RoundTasks:
+        """Subset of the tasks (boolean mask or integer indices)."""
+        return RoundTasks(*(getattr(self, f.name)[index] for f in fields(self)))
+
+
+def make_round_tasks(sat_names, target_ids, sat, target, start_s, duration_s, off_nadir_deg, pointing) -> RoundTasks:
+    """Build the tasks of a round from indices and geometry; the ids are derived."""
+    sat, target, start_s = (np.asarray(x, dtype=np.int64).reshape(-1) for x in (sat, target, start_s))
+    ids = np.empty(len(sat), dtype=object)
+    ids[:] = [task_id(sat_names[j], target_ids[i], s) for j, i, s in zip(sat.tolist(), target.tolist(), start_s.tolist())]
+    return RoundTasks(
+        ids, sat, target, start_s, np.asarray(duration_s, dtype=float).reshape(-1),
+        np.asarray(off_nadir_deg, dtype=float).reshape(-1), np.asarray(pointing, dtype=float).reshape(-1, 3),
+    )

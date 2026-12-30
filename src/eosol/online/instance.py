@@ -18,7 +18,7 @@ import numpy as np
 
 from eosol.config.models import Slew
 from eosol.core.platform import SatelliteParams
-from eosol.core.tasks import task_id
+from eosol.core.tasks import RoundTasks, make_round_tasks, task_id
 
 INSTANCE_SCHEMA_VERSION = 1
 
@@ -56,37 +56,6 @@ class Targets:
 
     def __len__(self) -> int:
         return len(self.target_id)
-
-
-@dataclass(frozen=True)
-class RoundTasks:
-    """Θ of one round before the availability filter (A4), one entry per task p."""
-
-    task_id: np.ndarray  # built-in ``str`` objects: they are the keys of (A17)
-    sat: np.ndarray  # index j
-    target: np.ndarray  # index of i(p)
-    start_s: np.ndarray  # t_p, whole seconds from the start of the episode
-    duration_s: np.ndarray  # d_p
-    off_nadir_deg: np.ndarray  # φ_p
-    pointing: np.ndarray  # (n, 3) unit vectors
-
-    def __len__(self) -> int:
-        return len(self.sat)
-
-    def take(self, index: np.ndarray) -> RoundTasks:
-        """Subset of the tasks (boolean mask or integer indices)."""
-        return RoundTasks(*(getattr(self, f.name)[index] for f in fields(self)))
-
-
-def make_round_tasks(sat_names, target_ids, sat, target, start_s, duration_s, off_nadir_deg, pointing) -> RoundTasks:
-    """Build the tasks of a round from indices and geometry; the ids are derived."""
-    sat, target, start_s = (np.asarray(x, dtype=np.int64).reshape(-1) for x in (sat, target, start_s))
-    ids = np.empty(len(sat), dtype=object)
-    ids[:] = [task_id(sat_names[j], target_ids[i], s) for j, i, s in zip(sat.tolist(), target.tolist(), start_s.tolist())]
-    return RoundTasks(
-        ids, sat, target, start_s, np.asarray(duration_s, dtype=float).reshape(-1),
-        np.asarray(off_nadir_deg, dtype=float).reshape(-1), np.asarray(pointing, dtype=float).reshape(-1, 3),
-    )
 
 
 @dataclass(frozen=True)
@@ -204,3 +173,25 @@ def same_instance(a: Instance, b: Instance) -> bool:
     pairs += [(getattr(a.targets, f.name), getattr(b.targets, f.name)) for f in fields(Targets) if f.name != "target_id"]
     pairs += [(getattr(p, f.name), getattr(q, f.name)) for p, q in zip(a.rounds, b.rounds) for f in fields(RoundTasks)]
     return all(np.array_equal(x, y) for x, y in pairs)
+
+
+#: Below this ratio the satellites photograph almost everything they see: nothing to learn.
+MIN_COMPETITION = 3.0
+
+
+def competition_ratio(inst: Instance) -> float:
+    """Targets visible per round divided by the capacity in images, averaged over the rounds.
+
+    Computed on the instance, so it does not depend on the learner: targets already served are
+    counted as visible and the ratio along an episode is lower.
+    """
+    ratios = []
+    for t, p in enumerate(inst.rounds, start=1):
+        arrived = inst.targets.arrival_s[p.target] <= (t - 1) * inst.meta.period_s
+        if len(p):
+            d = float(np.median(p.duration_s))
+            capacity = sum(np.floor(b / (d * s.memory_rate) + 1e-9) for b, s in zip(inst.memory_budget[:, t - 1], inst.satellites))
+            ratios.append(len(np.unique(p.target[arrived])) / capacity if capacity else np.inf)
+        else:
+            ratios.append(0.0)
+    return float(np.mean(ratios))

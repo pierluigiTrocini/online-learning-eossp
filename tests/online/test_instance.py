@@ -9,8 +9,8 @@ import pytest
 
 from eosol.config.models import Slew
 from eosol.core.platform import SatelliteParams
-from eosol.core.tasks import task_id
-from eosol.online.instance import Instance, InstanceMeta, InvalidInstance, Targets, make_round_tasks, same_instance
+from eosol.core.tasks import make_round_tasks, task_id
+from eosol.online.instance import Instance, InstanceMeta, InvalidInstance, Targets, same_instance
 from eosol.seeding import STREAMS, SeedManager
 
 SLEW = Slew(omega_max_deg_s=1.9, alpha_max_deg_s2=3.5, settle_s=50)
