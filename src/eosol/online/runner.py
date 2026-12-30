@@ -38,7 +38,7 @@ NOTES = [
     "Conclusions hold for the abstract model, not for a real satellite.",
 ]
 NO_ALPHA = "The approximation ratio α of the greedy oracle has not been estimated: these values are not an α-regret (A24)."
-ALPHA = "α is the smallest ratio observed on the sampled rounds, along π*: an empirical estimate, not a guarantee."
+ALPHA = "α is the smallest ratio observed on the sampled rounds solved to proven optimality, along π*: an empirical estimate, not a guarantee."
 STATIONARY_LEARNERS = "θ changes during the episode, but Thompson sampling and UCB assume it constant: they only exercise the pipeline."
 
 
@@ -111,10 +111,10 @@ class AlphaSample:
     def solve(self, scores: np.ndarray, problem: RoundProblem) -> Plan:
         plan = self._oracle.solve(scores, problem)
         if problem.t in self._rounds:
-            res, value = self._exact.solve_full(scores, problem), plan_value(scores, problem, plan)
-            # the ratio to the bound is never optimistic, even when the solver is stopped
-            ratio = value / res.bound if res.bound > 0 else 1.0
-            self.samples.append(dict(t=problem.t, greedy=round(value, 6), exact=round(res.value, 6), bound=round(res.bound, 6), dp=round(dp_upper_bound(scores, problem)[0], 6), ratio=round(ratio, 6), optimal=res.optimal))
+            res, value, dp = self._exact.solve_full(scores, problem), plan_value(scores, problem, plan), dp_upper_bound(scores, problem)[0]
+            bound = min(res.bound, dp)  # a solver stopped early may have a bound worse than the DP
+            ratio = value / bound if bound > 0 else 1.0  # when not proven optimal: a lower bound on the true ratio
+            self.samples.append(dict(t=problem.t, greedy=round(value, 6), exact=round(res.value, 6), bound=round(bound, 6), dp=round(dp, 6), ratio=round(ratio, 6), optimal=res.optimal))
         return plan
 
 
@@ -148,10 +148,14 @@ class Results:
         samples = [x for s in self.per_seed for x in s.get("alpha", [])]
         if not samples:
             return {}
-        ratios = [x["ratio"] for x in samples]
-        alpha = min(ratios)
-        out = dict(alpha=dict(min=alpha, mean=round(float(np.mean(ratios)), 6), n_rounds=len(ratios), n_not_proven=sum(not x["optimal"] for x in samples)), note=ALPHA)
-        out["dp_over_exact"] = round(sum(x["dp"] for x in samples) / max(sum(x["bound"] for x in samples), 1e-12), 4)  # how loose the DP bound is
+        proven = [x for x in samples if x["optimal"]]
+        other = [x["ratio"] for x in samples if not x["optimal"]]
+        ratios = [x["ratio"] for x in proven]
+        alpha = min(ratios, default=None)
+        out = dict(alpha=dict(min=alpha, mean=round(float(np.mean(ratios)), 6) if ratios else None, n_rounds=len(ratios), n_not_proven=len(other), lower_bound_not_proven=min(other, default=None)), note=ALPHA)
+        if alpha is None:
+            return out
+        out["dp_over_exact"] = round(sum(x["dp"] for x in proven) / max(sum(x["exact"] for x in proven), 1e-12), 4)  # how loose the DP bound is
         if self.config.exact.reference:
             names = dict.fromkeys(r["learner"] for r in self.rows if r["learner"] != EXACT_REFERENCE)
             stats = {n: mean_and_stderr(alpha_regret(self.rows, n, alpha)) for n in names}

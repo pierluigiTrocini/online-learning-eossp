@@ -77,6 +77,13 @@ def test_alpha_and_alpha_regret():
     assert set(summary["alpha_regret"]) == {"known_theta", "thompson", "priority"}
 
 
+def test_rounds_not_proven_optimal_do_not_enter_alpha():
+    res = run_experiment(small(arrivals=24, exact={"alpha_rounds": 2, "time_limit_s": 1e-3}), [0])
+    a, samples = res.summary()["exact"]["alpha"], res.per_seed[0]["alpha"]
+    assert (a["min"], a["n_rounds"], a["n_not_proven"]) == (None, 0, 2) and 0 < a["lower_bound_not_proven"] <= 1
+    assert all(x["greedy"] <= x["bound"] <= x["dp"] for x in samples)
+
+
 def test_exact_comparisons_do_not_change_the_learners():
     plain, _ = run_seed(small(), 0, Counter())
     compared, _ = run_seed(small(exact={"alpha_rounds": 2, "reference": True}), 0, Counter())
