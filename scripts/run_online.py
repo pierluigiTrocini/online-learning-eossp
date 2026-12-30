@@ -47,7 +47,7 @@ def main() -> None:
     if res.n_reused:
         print(f"{res.n_reused} seeds already completed, not computed again", file=sys.stderr)
     summary = write_results(res, out)
-    plot_regret(res, out / "regret.png")
+    plot_regret(res, out)
 
     print(f"{'learner':<18}{'reward':>16}{'regret':>16}{'pseudo-regret':>18}{'per-round regret':>20}")
     for name, s in summary["learners"].items():

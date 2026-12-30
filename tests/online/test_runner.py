@@ -18,6 +18,7 @@ from eosol.core.oracles import EnumerationOracle, GreedyOracle
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.theta import StationaryTheta, draw_theta
 from eosol.online.config import Exact, OnlineConfig, load_online_config
+from eosol.online import plots
 from eosol.online.plots import plot_regret
 from eosol.online.regret import COLUMNS, cumulative, regret_rows, summarize
 from eosol.online.runner import run_episode, run_experiment, run_seed, write_results
@@ -154,17 +155,36 @@ def test_tiny_experiment_end_to_end(tmp_path, seeds, learners):
     cfg = small(**({"learners": learners} if learners else {}))
     res = run_experiment(cfg, seeds, tmp_path / "instances")
     summary = write_results(res, tmp_path)
-    plot_regret(res, tmp_path / "regret.png")
+    figures = plot_regret(res, tmp_path)
     with (tmp_path / "rounds.csv").open() as f:
         table = list(csv.DictReader(f))
     names = ["known_theta", *(x.label for x in cfg.learners)]
     assert tuple(table[0]) == COLUMNS and len(table) == len(seeds) * 12 * len(names)
     assert list(summary["learners"]) == names and summary["learners"]["known_theta"]["regret"]["mean"] == 0
     assert max(s["max_memory_use"] for s in summary["learners"].values()) <= 1
-    assert (tmp_path / "regret.png").stat().st_size > 10_000
+    assert [f.name for f in figures] == ["regret.png"] + ["regret_learning.png"] * (learners is None)  # specs(): two learn, three do not
+    assert all(f.stat().st_size > 10_000 for f in figures)
     assert OnlineConfig.model_validate(__import__("yaml").safe_load((tmp_path / "config.yaml").read_text())) == cfg
     assert set(json.loads((tmp_path / "meta.json").read_text())) == {"git_commit", "git_dirty", "versions", "seeds"}
     assert len(list((tmp_path / "instances").iterdir())) == len(seeds)
+
+
+@pytest.mark.parametrize("per_round", [True, False])
+def test_what_the_figures_show(tmp_path, monkeypatch, per_round):
+    """Both regrets on one scale, with the values of the tables; only the first when the other is not computed."""
+    figures = []
+    monkeypatch.setattr(plots.Figure, "savefig", lambda self, path, **kw: figures.append(self))
+    res = run_experiment(small(per_round_regret=per_round, learners=specs("ucb", "random")), [0, 1])
+    plot_regret(res, tmp_path)
+    columns = ["pseudo_regret", "per_round_regret"][: 1 + per_round]
+    for fig, names in zip(figures, (["ucb", "random"], ["ucb"]), strict=True):
+        assert len(fig.axes) == len(columns) and len({ax.get_ylim() for ax in fig.axes}) == 1
+        for ax, column in zip(fig.axes, columns):
+            zero, *curves = ax.get_lines()
+            assert set(zero.get_ydata()) == {0} and ax.get_ylim()[0] < 0 < ax.get_ylim()[1]
+            assert [c.get_label() for c in curves] == names
+            for c in curves:
+                assert c.get_ydata() == pytest.approx(cumulative(res.rows, c.get_label(), column).mean(axis=0))
 
 
 def test_low_competition_is_reported():
@@ -185,4 +205,4 @@ def test_command_runs_without_bsk_rl(tmp_path):
     )
     out = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True).stdout
     assert "not an upper bound" in out
-    assert {f.name for f in (tmp_path / "out").iterdir()} == {"config.yaml", "meta.json", "rounds.csv", "seeds.json", "summary.json", "regret.png", "seeds"}
+    assert {f.name for f in (tmp_path / "out").iterdir()} == {"config.yaml", "meta.json", "rounds.csv", "seeds.json", "summary.json", "regret.png", "regret_learning.png", "seeds"}

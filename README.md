@@ -127,7 +127,7 @@ One command generates the instances, runs every learner on every seed and writes
 uv run python scripts/run_online.py --config configs/online/synthetic_small.yaml --seeds 20
 ```
 
-The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row per seed, learner and round), `seeds.json`, `summary.json`, `regret.png`, the resolved `config.yaml` and `meta.json` (versions and git commit). The reference π* knows θ but is myopic and uses the same oracle as the learners, so it is not an upper bound and the regret may be negative.
+The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row per seed, learner and round), `seeds.json`, `summary.json`, `regret.png` and `regret_learning.png` (only the algorithms that learn), the resolved `config.yaml` and `meta.json` (versions and git commit). The reference π* knows θ but is myopic and uses the same oracle as the learners, so it is not an upper bound and the regret may be negative.
 
 `--processes N` runs N seeds at the same time, with identical results. The completed seeds are kept in `<out>/seeds`: the same command with the same `--out` resumes an interrupted experiment, and a larger `--seeds` computes only the new ones. If the configuration, the code or the package versions have changed, the command stops with an error.
 
