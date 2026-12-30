@@ -8,7 +8,8 @@ every learner uses ρ_p in its place, so ``priority_quality`` coincides with ``p
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Protocol
+from dataclasses import dataclass
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -114,8 +115,79 @@ class WindowStatistics:
         n, s = sum((x for r, x in self._rounds.items() if self.window is None or t - r <= self.window), np.zeros((2, self.n_classes)))
         return n, s
 
+    def dump(self, t: int) -> list[list[int]]:
+        """Rows (age t − s, class, outcomes, clear skies) of the window of round ``t``."""
+        return [
+            [t - r, c, int(x[0, c]), int(x[1, c])]
+            for r, x in sorted(self._rounds.items()) if self.window is None or t - r <= self.window
+            for c in np.flatnonzero(x[0]).tolist()
+        ]
 
-class ThompsonSampling:
+    def restore(self, rows: Sequence[Sequence[int]], t: int) -> None:
+        """Replace the content with the rows of :meth:`dump`, as seen from round ``t``."""
+        self._rounds = {}
+        for age, c, n, s in rows:
+            self._rounds.setdefault(t - age, np.zeros((2, self.n_classes)))[:, c] = n, s
+
+
+@dataclass(frozen=True)
+class Inspection:
+    """What a learner believes in a round, one value per class. It contains nothing about the true θ.
+
+    index = estimate + bonus. Where they are not defined the values are NaN, which is not an
+    estimate of 0.
+    """
+
+    n: np.ndarray  # outcomes in the window
+    s: np.ndarray  # clear skies in the window
+    estimate: np.ndarray
+    bonus: np.ndarray
+    index: np.ndarray  # multiplies w_p in the score
+
+
+class _Windowed:
+    """What UCB and Thompson sampling share: window, inspection and saved state."""
+
+    name: str
+    stats: WindowStatistics
+    _rng: np.random.Generator | None = None
+
+    def update(self, feedback: Sequence[Feedback]) -> None:
+        self.stats.update(feedback)
+
+    def params(self) -> dict[str, Any]:
+        """Parameters of the algorithm, as JSON values."""
+        raise NotImplementedError
+
+    def state_dict(self, t: int) -> dict[str, Any]:
+        """State before the decision of round ``t``, as JSON values.
+
+        The observations are stored with their age, so the state can be loaded at another round.
+        """
+        return dict(
+            learner=self.name, params=self.params(), n_classes=self.stats.n_classes, observations=self.stats.dump(t),
+            rng=None if self._rng is None else self._rng.bit_generator.state,
+        )
+
+    def load_state_dict(self, state: dict[str, Any], t: int, restore_rng: bool = True) -> None:
+        """Replace the state with a saved one, as if it had been saved at round ``t``.
+
+        Args:
+            state: Result of :meth:`state_dict`, of a learner with the same name, K and parameters.
+            t: Round about to be decided.
+            restore_rng: Also restore the random generator: needed to resume an episode. False
+                keeps the current one, for a new episode that starts from what was learned.
+        """
+        mine = dict(learner=self.name, params=self.params(), n_classes=self.stats.n_classes)
+        wrong = [f"{k}: saved {state.get(k)!r}, expected {v!r}" for k, v in mine.items() if state.get(k) != v]
+        if wrong:
+            raise ValueError("the saved state belongs to another learner; " + "; ".join(wrong))
+        self.stats.restore(state["observations"], t)
+        if restore_rng and self._rng is not None:
+            self._rng.bit_generator.state = state["rng"]
+
+
+class ThompsonSampling(_Windowed):
     """w_p·θ̃_c with θ̃_c ~ Beta(α_c + S_c, β_c + n_c − S_c) (A14), one draw per class and round.
 
     n_c and S_c are those of the window: outside it the class goes back to its prior.
@@ -133,17 +205,29 @@ class ThompsonSampling:
         self.window = window
         self.alpha, self.beta, self._rng = np.asarray(alpha, dtype=float), np.asarray(beta, dtype=float), rng
         self.stats = WindowStatistics(len(self.alpha), window)
+        self._draw: tuple[int, np.ndarray] | None = None  # round and θ̃ of the last draw
 
-    def update(self, feedback: Sequence[Feedback]) -> None:
-        self.stats.update(feedback)
+    def params(self) -> dict[str, Any]:
+        return dict(window=self.window, alpha=self.alpha.tolist(), beta=self.beta.tolist())
+
+    def inspect(self, t: int) -> Inspection:
+        """Estimate = posterior mean, index = θ̃ drawn in round ``t``, NaN if nothing was drawn.
+
+        It never draws: the next rounds do not change.
+        """
+        n, s = self.stats.counts(t)
+        mean = (self.alpha + s) / (self.alpha + self.beta + n)
+        index = self._draw[1].copy() if self._draw is not None and self._draw[0] == t else np.full(len(n), np.nan)
+        return Inspection(n, s, mean, index - mean, index)
 
     def select(self, problem: RoundProblem) -> np.ndarray:
         n, s = self.stats.counts(problem.t)
         theta = self._rng.beta(self.alpha + s, self.beta + n - s)
+        self._draw = (problem.t, theta)
         return known_weight(problem) * theta[problem.cell]
 
 
-class UCB:
+class UCB(_Windowed):
     """Combinatorial UCB with a sliding window: the main algorithm of the thesis.
 
         index_c = 1                                                          if n_c = 0
@@ -164,8 +248,15 @@ class UCB:
         self.window, self.xi = window, xi
         self.stats = WindowStatistics(n_classes, window)
 
-    def update(self, feedback: Sequence[Feedback]) -> None:
-        self.stats.update(feedback)
+    def params(self) -> dict[str, Any]:
+        return dict(window=self.window, xi=self.xi)
+
+    def inspect(self, t: int) -> Inspection:
+        """Estimate = S/n; the bonus is what the index adds to it after the cut at 1. Both are NaN
+        for a class without outcomes in the window, whose index is 1."""
+        n, s = self.stats.counts(t)
+        index, mean = self.index(t), np.divide(s, n, out=np.full(len(n), np.nan), where=n > 0)
+        return Inspection(n, s, mean, index - mean, index)
 
     def index(self, t: int) -> np.ndarray:
         """Optimistic estimate of θ_c in round ``t``, one per class."""
