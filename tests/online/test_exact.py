@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from problems import problem, random_problem, short_rounds
+from problems import problem, random_problem, short_rounds, specs
 from pydantic import ValidationError
 
 from eosol.core.milp import MilpOracle
@@ -28,7 +28,7 @@ BASE = load_online_config(Path(__file__).parents[2] / "configs" / "online" / "sy
 def small(n_rounds=8, arrivals=5, **kw) -> OnlineConfig:
     raw = BASE.model_dump()
     raw["instance"].update(n_rounds=n_rounds, arrivals_per_round=arrivals)
-    return OnlineConfig.model_validate({**raw, "learners": ["thompson", "priority"], **kw})
+    return OnlineConfig.model_validate({**raw, "learners": specs("thompson", "priority"), **kw})
 
 
 # --- D4: exact oracle of a round ---------------------------------------------------------
@@ -95,6 +95,12 @@ def test_exact_section_is_checked(exact):
         small(exact=exact)
 
 
+def test_alpha_is_only_for_the_greedy_oracle():
+    with pytest.raises(ValidationError, match="greedy"):
+        small(oracle={"kind": "milp"}, exact={"alpha_rounds": 2})
+    assert small(oracle={"kind": "milp"}, exact={"clairvoyant": True}).oracle.time_limit_s == 60
+
+
 # --- D5: dynamic programming per satellite -----------------------------------------------
 
 
@@ -132,7 +138,7 @@ def true_model(cfg: OnlineConfig, seeds: SeedManager) -> OutcomeModel:
 
 @pytest.mark.parametrize("extra", [{}, {"max_delay_rounds": 2, "nonstationarity": {"theta": "piecewise", "n_changes": 2, "energy_final_fraction": 0.5}, "emergency": {"rounds": [3]}}])
 def test_no_learner_exceeds_the_clairvoyant(extra):
-    res = run_experiment(small(learners=["thompson", "ucb", "priority_quality", "random"], exact={"clairvoyant": True}, **extra), range(4))
+    res = run_experiment(small(learners=specs("thompson", "ucb", "priority_quality", "random"), exact={"clairvoyant": True}, **extra), range(4))
     for s in res.per_seed:
         assert s["clairvoyant"]["optimal"]
         for name in {r["learner"] for r in res.rows}:

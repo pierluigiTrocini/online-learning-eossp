@@ -58,7 +58,7 @@ def test_comparison_of_the_two_rules(monkeypatch):
     raw = load_online_config(ROOT / "configs/online/synthetic_full.yaml").model_dump()
     raw["instance"].update(n_rounds=15)
     raw["nonstationarity"]["priority_events"] = []
-    cfg = OnlineConfig.model_validate({**raw, "learners": ["priority"]})
+    cfg = OnlineConfig.model_validate({**raw, "learners": [{"kind": "priority"}]})
     rows = run_one_seed(cfg, 0) + run_one_seed(cfg, 1)
     s = summarize(rows)
     assert list(s) == ["known_theta", "priority"] and len(rows) == 8

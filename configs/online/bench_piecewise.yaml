@@ -1,0 +1,43 @@
+# Test bench: synthetic_small with delayed feedback and θ that changes three times (A11). Every value is neutral.
+schema_version: 2
+name: bench_piecewise
+n_seeds: 20                # one instance, one θ and one realization of the outcomes per seed
+learners:                  # known_theta (π*) always runs; W and ξ are provisional
+  - {label: ucb_window,       kind: ucb,      window: 40,   xi: 0.1}
+  - {label: ucb_window_xi15,  kind: ucb,      window: 40,   xi: 1.5}
+  - {label: ts_window,        kind: thompson, window: 40}
+  - {label: ucb_no_window,    kind: ucb,      window: null, xi: 0.1}
+  - {label: priority_quality, kind: priority_quality}
+oracle: {kind: greedy}     # or {kind: milp, time_limit_s: 60}
+instance:
+  n_satellites: 2
+  n_classes: 8             # K: abstract classes
+  n_rounds: 200            # H
+  period_s: 5615           # Π
+  lit_s: 2800
+  cells_per_pass: 4
+  p_visible: 0.5
+  arrivals_per_round: 24   # about 10 visible targets per image of capacity: with few arrivals there is nothing to learn
+  lifetime_rounds: 10      # deadline b_i, 10 rounds after the arrival
+  altitude_km: 450
+  ground_speed_km_s: 7.06
+  delta_s: 10
+  satellite:
+    observation_s: 10      # d_p
+    memory_budget: 5       # M^C [images]
+    memory_rate: 0.1       # M^I [images/s]: one image per observation
+    energy_budget: 100.0e+3  # E^C [J]
+    imaging_power_w: 30    # E^I
+    slew_power_w: 30       # E^M
+    max_off_nadir_deg: 45
+    slew: {omega_max_deg_s: 1.9, alpha_max_deg_s2: 3.5, settle_s: 50, margin_s: 0}  # (A2), provisional
+outcomes:
+  nu: 0.9                  # ξ ~ Beta(κν, κ(1−ν))
+  kappa: 50
+  noise: beta
+  q_acc: 0                 # (A27): clear sky is enough
+  quality_known: true
+  prior_alpha: 1           # θ_c ~ Beta(1, 1), uniform
+  prior_beta: 1
+max_delay_rounds: 3        # δ_max (A15): δ_p uniform in 0..3
+nonstationarity: {theta: piecewise, n_changes: 3}

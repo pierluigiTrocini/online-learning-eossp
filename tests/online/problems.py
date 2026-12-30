@@ -2,11 +2,22 @@
 
 import numpy as np
 
-from eosol.config.models import Slew
+from eosol.config.models import ReferenceLearner, Slew, ThompsonLearner, UcbLearner
 from eosol.core.plan import LastTask, RoundProblem
 from eosol.core.platform import SatelliteParams
 from eosol.core.tasks import make_round_tasks
 from eosol.online.instance import Instance, InstanceMeta, Targets
+
+#: Learners without a window, by name.
+SPECS = dict(
+    thompson=ThompsonLearner(label="thompson", window=None), ucb=UcbLearner(label="ucb", window=None, xi=1.5),
+    **{x: ReferenceLearner(kind=x) for x in ("priority_quality", "priority", "random")},
+)
+
+
+def specs(*names):
+    return [SPECS[x] for x in names or SPECS]
+
 
 #: ω²/α = 1.0286 deg; ΔS = 50 s.
 SLEW = Slew(omega_max_deg_s=1.9, alpha_max_deg_s2=3.5, settle_s=50, margin_s=0)

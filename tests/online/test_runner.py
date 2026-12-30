@@ -10,21 +10,21 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from problems import short_rounds
+from problems import short_rounds, specs
 
-from eosol.config.models import Emergency
-from eosol.core.learners import KnownTheta
+from eosol.config.models import Emergency, MilpSpec, NonStationarity, ThompsonLearner
+from eosol.core.learners import KnownTheta, make_learner
 from eosol.core.oracles import EnumerationOracle, GreedyOracle
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.theta import StationaryTheta, draw_theta
 from eosol.online.config import Exact, OnlineConfig, load_online_config
 from eosol.online.plots import plot_regret
 from eosol.online.regret import COLUMNS, cumulative, regret_rows, summarize
-from eosol.online.runner import make_learner, run_episode, run_experiment, run_seed, write_results
+from eosol.online.runner import run_episode, run_experiment, run_seed, write_results
 from eosol.online.synthetic import generate_instance
 from eosol.seeding import SeedManager
 
-BASE = load_online_config(Path(__file__).parents[2] / "configs" / "online" / "synthetic_small.yaml")
+BASE = load_online_config(Path(__file__).parents[2] / "configs" / "online" / "synthetic_small.yaml").model_copy(update={"learners": specs()})
 
 
 def small(**kw) -> OnlineConfig:
@@ -55,8 +55,8 @@ def test_same_seeds_same_tables(tmp_path):
 
 
 def test_a_learner_does_not_change_the_others():
-    alone, _ = run_seed(small(learners=["thompson"]), 0, Counter())
-    together, _ = run_seed(small(learners=["random", "ucb", "thompson", "priority"]), 0, Counter())
+    alone, _ = run_seed(small(learners=specs("thompson")), 0, Counter())
+    together, _ = run_seed(small(learners=specs("random", "ucb", "thompson", "priority")), 0, Counter())
     assert [r for r in together if r["learner"] == "thompson"] == [r for r in alone if r["learner"] == "thompson"]
 
 
@@ -99,9 +99,9 @@ def test_regret_per_round_is_not_negative_with_an_exact_oracle():
     for seed in range(12):
         seeds, inst = SeedManager(seed), short_rounds(np.random.default_rng(seed), n_rounds=8, n_targets=9, n_classes=3)
         model = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(np.array([0.2, 0.5, 0.8])))
-        for name in cfg.learners:
-            out = run_episode(inst, model, make_learner(name, cfg, 3, seeds), oracle, delay=lambda x: 2, benchmark=oracle)
-            values.setdefault(name, []).extend(r.per_round_regret for r in out)
+        for spec in cfg.learners:
+            out = run_episode(inst, model, make_learner(spec, cfg.outcomes, 3, seeds), oracle, delay=lambda x: 2, benchmark=oracle)
+            values.setdefault(spec.label, []).extend(r.per_round_regret for r in out)
     assert all(min(x) >= -1e-9 and max(x) > 0 for x in values.values())
 
 
@@ -114,6 +114,32 @@ def test_regret_per_round_changes_nothing_else():
     assert [{**r, "per_round_regret": None} for r in on] == off
 
 
+def test_the_exact_oracle_runs_the_whole_experiment():
+    """π* included: optimal plans, no negative regret per round, and exactly 0 for π*."""
+    few = BASE.instance.model_copy(update={"n_rounds": 5, "arrivals_per_round": 4})
+    cfg = small(learners=specs("ucb", "random"), oracle=MilpSpec(time_limit_s=30), instance=few, max_delay_rounds=1)
+    res = run_experiment(cfg, [0])
+    assert all(r["certified_ratio"] == 1.0 and r["per_round_regret"] >= -1e-6 for r in res.rows)
+    assert all(r["per_round_regret"] == 0.0 for r in res.rows if r["learner"] == "known_theta")
+    s = res.summary()
+    assert s["reference"]["label"] == "known θ, milp oracle" and not any("greedy" in x or "α" in x for x in s["notes"])
+
+
+def test_a_label_does_not_change_the_results():
+    """Two learners of one kind in the same experiment, and random numbers that ignore the label."""
+    a, b = ThompsonLearner(label="a", window=8), ThompsonLearner(label="b", window=8)
+    rows, _ = run_seed(small(learners=[a, b, ThompsonLearner(label="c", window=None)]), 0, Counter())
+    of = lambda x: [{**r, "learner": ""} for r in rows if r["learner"] == x]  # noqa: E731
+    assert of("a") == of("b") != of("c")
+
+
+def test_learners_without_a_window_are_reported():
+    change = NonStationarity(theta="piecewise", n_changes=2)
+    learners = [*specs("ucb", "random"), ThompsonLearner(label="ts8", window=8)]
+    note, = [x for x in run_experiment(small(learners=learners, nonstationarity=change), [0]).summary()["notes"] if "no window" in x]
+    assert note.endswith(": ucb.")
+
+
 def test_certified_ratio():
     """In (0, 1] in the rounds of the learner, empty in those of the emergency channel."""
     res = run_experiment(small(**DELAYED), [0])
@@ -123,7 +149,7 @@ def test_certified_ratio():
     assert res.summary()["learners"]["ucb"]["certified_ratio"] == dict(mean=round(float(np.mean(x)), 6), min=round(min(x), 6))
 
 
-@pytest.mark.parametrize("seeds, learners", [([0, 1], None), ([4], ["priority"])])
+@pytest.mark.parametrize("seeds, learners", [([0, 1], None), ([4], specs("priority"))])
 def test_tiny_experiment_end_to_end(tmp_path, seeds, learners):
     cfg = small(**({"learners": learners} if learners else {}))
     res = run_experiment(cfg, seeds, tmp_path / "instances")
@@ -131,7 +157,7 @@ def test_tiny_experiment_end_to_end(tmp_path, seeds, learners):
     plot_regret(res, tmp_path / "regret.png")
     with (tmp_path / "rounds.csv").open() as f:
         table = list(csv.DictReader(f))
-    names = ["known_theta", *cfg.learners]
+    names = ["known_theta", *(x.label for x in cfg.learners)]
     assert tuple(table[0]) == COLUMNS and len(table) == len(seeds) * 12 * len(names)
     assert list(summary["learners"]) == names and summary["learners"]["known_theta"]["regret"]["mean"] == 0
     assert max(s["max_memory_use"] for s in summary["learners"].values()) <= 1
@@ -142,10 +168,10 @@ def test_tiny_experiment_end_to_end(tmp_path, seeds, learners):
 
 
 def test_low_competition_is_reported():
-    few = small(learners=["priority"])
+    few = small(learners=specs("priority"))
     few = few.model_copy(update={"instance": few.instance.model_copy(update={"arrivals_per_round": 4})})
     assert "below 3" in run_experiment(few, [0]).summary()["competition_ratio"]["warning"]
-    assert run_experiment(small(learners=["priority"]), [0]).summary()["competition_ratio"]["warning"] is None
+    assert run_experiment(small(learners=specs("priority")), [0]).summary()["competition_ratio"]["warning"] is None
 
 
 def test_command_runs_without_bsk_rl(tmp_path):

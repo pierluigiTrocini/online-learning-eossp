@@ -1,9 +1,14 @@
 # As synthetic_small, on 20 rounds and with fewer requests, so that the exact solvers cover the whole horizon.
-schema_version: 1
+schema_version: 2
 name: synthetic_tiny
 n_seeds: 20                # one instance, one θ and one realization of the outcomes per seed
-learners: [thompson, ucb, priority_quality, priority, random]  # known_theta (π*) always runs
-oracle: greedy
+learners:                  # known_theta (π*) always runs; no window: 20 rounds are too few
+  - {label: ucb,              kind: ucb,      window: null, xi: 0.1}
+  - {label: thompson,         kind: thompson, window: null}
+  - {label: priority_quality, kind: priority_quality}
+  - {label: priority,         kind: priority}
+  - {label: random,           kind: random}
+oracle: {kind: greedy}     # the oracle whose α is estimated
 instance:
   n_satellites: 2
   n_classes: 8             # K: abstract classes

@@ -13,8 +13,11 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from eosol.config.models import LearnerSpec, Outcomes
 from eosol.core.outcomes import Feedback, OutcomeModel
 from eosol.core.plan import RoundProblem
+from eosol.core.theta import prior_parameters
+from eosol.seeding import SeedManager
 
 
 class Learner(Protocol):
@@ -266,3 +269,18 @@ class UCB(_Windowed):
 
     def select(self, problem: RoundProblem) -> np.ndarray:
         return known_weight(problem) * self.index(problem.t)[problem.cell]
+
+
+def make_learner(spec: LearnerSpec, outcomes: Outcomes, n_classes: int, seeds: SeedManager) -> Learner:
+    """Learner described by ``spec``. π* is not built here: it needs the true model.
+
+    The random numbers come from the ``policy`` stream and depend on the kind, not on the label:
+    a new label does not change the results.
+    """
+    if spec.kind == "ucb":
+        return UCB(n_classes, spec.window, spec.xi)
+    if spec.kind == "thompson":
+        return ThompsonSampling(*prior_parameters(outcomes, n_classes), seeds.generator_for("policy", spec.kind), spec.window)
+    if spec.kind == "random":
+        return RandomScores(seeds.generator_for("policy", spec.kind))
+    return Priority() if spec.kind == "priority" else PriorityQuality()

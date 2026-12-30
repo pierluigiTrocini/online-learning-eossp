@@ -19,8 +19,13 @@ import numpy as np
 from eosol.online.env import RoundResult
 
 REFERENCE = "known_theta"
-REFERENCE_LABEL = "known θ, greedy oracle"
 EXACT_REFERENCE = "known_theta_exact"  # π* of (A19), with the exact oracle
+
+
+def reference_label(oracle: str) -> str:
+    """Description of π* with the oracle of the experiment."""
+    return f"known θ, {oracle} oracle"
+
 
 #: Columns of ``rounds.csv``.
 COLUMNS = (

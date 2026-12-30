@@ -16,7 +16,8 @@ import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.sparse import coo_array
 
-from eosol.core.oracles import GreedyOracle, Solution, check_scores, plan_value, quick_upper_bound
+from eosol.config.models import OracleSpec
+from eosol.core.oracles import GreedyOracle, Oracle, Solution, check_scores, plan_value, quick_upper_bound
 from eosol.core.plan import TOL, LastTask, Plan, RoundProblem
 from eosol.core.platform import SatelliteParams
 from eosol.core.tasks import RoundTasks
@@ -200,3 +201,8 @@ class MilpOracle:
         value = plan_value(s, problem, plan)
         bound = res.bound if res.optimal else min(res.bound, quick_upper_bound(s, problem))
         return Solution(plan, value, max(bound, value), res.optimal)
+
+
+def make_oracle(spec: OracleSpec) -> Oracle:
+    """Oracle described by ``spec``."""
+    return MilpOracle(spec.time_limit_s) if spec.kind == "milp" else GreedyOracle()

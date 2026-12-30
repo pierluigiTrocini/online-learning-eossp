@@ -17,7 +17,7 @@ The project produces two things:
    - regret is measured against the policy that knows the true parameters (π*).
 2. **A framework** to implement, test and compare those algorithms on reproducible scenarios.
 
-**Current status:** the simulator layer, the web viewer, the abstract layer and the bridge between them are working. The abstract layer has synthetic and extracted instances, greedy and exact oracles, online environment, reference and test learners, regret, α-regret and clairvoyant bound. The simulator executes joint plans, computes the reward on the ground after the downlink and supports non-stationary clouds, priorities and energy budgets, and an emergency channel outside the learner. The bridge extracts abstract instances from a scenario and executes abstract plans in BSK-RL. Thompson Sampling and UCB are included only to exercise the pipeline.
+**Current status:** the simulator layer, the web viewer, the abstract layer and the bridge between them are working. The abstract layer has synthetic and extracted instances, greedy and exact oracles, online environment, reference and test learners, regret, α-regret and clairvoyant bound. The simulator executes joint plans, computes the reward on the ground after the downlink and supports non-stationary clouds, priorities and energy budgets, and an emergency channel outside the learner. The bridge extracts abstract instances from a scenario and executes abstract plans in BSK-RL. The learners are a combinatorial UCB and Thompson Sampling, both with a sliding window, not yet tuned; they do not run in the simulator yet.
 
 ## Architecture
 
@@ -127,7 +127,7 @@ One command generates the instances, runs every learner on every seed and writes
 uv run python scripts/run_online.py --config configs/online/synthetic_small.yaml --seeds 20
 ```
 
-The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row per seed, learner and round), `seeds.json`, `summary.json`, `regret.png`, the resolved `config.yaml` and `meta.json` (versions and git commit). The reference π* knows θ but is myopic and uses the same greedy oracle as the learners, so it is not an upper bound and the regret may be negative.
+The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row per seed, learner and round), `seeds.json`, `summary.json`, `regret.png`, the resolved `config.yaml` and `meta.json` (versions and git commit). The reference π* knows θ but is myopic and uses the same oracle as the learners, so it is not an upper bound and the regret may be negative.
 
 Two regrets are reported. The trajectory regret (`pseudo_regret`) compares a learner with π* along its own history. The per-round regret compares each plan with the plan of the same oracle for the true mean rewards, on the same problem the learner had to solve; `per_round_regret: false` skips it.
 
@@ -136,6 +136,8 @@ Two regrets are reported. The trajectory regret (`pseudo_regret`) compares a lea
 A target photographed in a round is not available again until its feedback arrives. `allow_in_flight: true` removes this rule; `scripts/compare_in_flight.py` compares the rewards with and without it.
 
 `configs/online/synthetic_full.yaml` adds delayed feedback, a θ that changes three times, a priority event, a loss of the energy budget and emergency rounds.
+
+`learners` lists what runs, with a unique `label`: `ucb` and `thompson` have a sliding `window` in rounds (`null` = none) and `ucb` also has `xi`, the width of its bonus; `priority`, `priority_quality` and `random` are references. The values in the files are provisional. `oracle` is common to all of them: `{kind: greedy}`, or `{kind: milp, time_limit_s: 60}` for optimal plans, much slower. The three `configs/online/bench_*.yaml` are the test bench: constant θ, θ with sudden changes and θ that drifts, all with delayed feedback.
 
 The optional section `exact` compares the greedy oracle with the integer model (8)–(13), solved by HiGHS: `alpha_rounds` solves some rounds per seed to estimate α, and `reference` also runs π* with the exact oracle, which gives the α-regret on small instances. `clairvoyant` computes the bound V*_H of an oracle that knows every outcome in advance. `configs/online/synthetic_tiny.yaml` enables all of them.
 
@@ -154,7 +156,7 @@ uv run python scripts/run_online.py --config outputs/instances/skysat_dev_6sat/e
 The plans of an abstract episode can then be executed in BSK-RL, to count how many planned tasks become images and how much reward is lost:
 
 ```bash
-uv run python scripts/validate_plans.py --instances outputs/instances/skysat_dev_6sat --learner thompson
+uv run python scripts/validate_plans.py --instances outputs/instances/skysat_dev_6sat --learner ucb_window
 ```
 
 A learning problem needs competition: `extract_instances.py` prints the ratio between visible targets and image capacity, and the runner warns when it is below 3. In a scenario, `arrivals: {per_round: N, lifetime_rounds: L}` replaces the fixed catalogue with a steady flow of N requests per round.

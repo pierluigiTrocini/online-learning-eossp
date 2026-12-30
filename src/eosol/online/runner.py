@@ -18,44 +18,39 @@ import numpy as np
 import yaml
 
 from eosol.core.emergency import EmergencyChannel
-from eosol.core.learners import UCB, KnownTheta, Learner, Priority, PriorityQuality, RandomScores, ThompsonSampling
-from eosol.core.milp import MilpOracle
-from eosol.core.oracles import GreedyOracle, Oracle, QuickBound, dp_upper_bound, plan_value
+from eosol.core.learners import KnownTheta, Learner, make_learner
+from eosol.core.milp import MilpOracle, make_oracle
+from eosol.core.oracles import Oracle, QuickBound, dp_upper_bound, plan_value
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.plan import Plan, RoundProblem
-from eosol.core.theta import VaryingTheta, make_theta, prior_parameters
+from eosol.core.theta import VaryingTheta, make_theta
 from eosol.online.clairvoyant import clairvoyant
 from eosol.online.config import OnlineConfig, StoredInstances
 from eosol.online.env import OnlineEnv, RoundResult, TaskDelay
 from eosol.online.instance import MIN_COMPETITION, Instance, competition_ratio, with_changes
-from eosol.online.regret import COLUMNS, EXACT_REFERENCE, REFERENCE, REFERENCE_LABEL, alpha_regret, mean_and_stderr, regret_rows, summarize
+from eosol.online.regret import COLUMNS, EXACT_REFERENCE, REFERENCE, alpha_regret, mean_and_stderr, reference_label, regret_rows, summarize
 from eosol.online.synthetic import generate_instance
 from eosol.provenance import git_commit, git_dirty, package_versions
 from eosol.seeding import SeedManager
 
-NOTES = [
-    f"Regret is measured against π* = '{REFERENCE_LABEL}'. π* is myopic and uses the same greedy oracle: it is not an upper bound and the regret may be negative.",
-    "The per-round regret compares each plan with the one of the same oracle on the same problem and the true mean rewards: with the greedy oracle it may be negative.",
-    "Conclusions hold for the abstract model, not for a real satellite.",
-]
-NO_ALPHA = "The approximation ratio α of the greedy oracle has not been estimated: these values are not an α-regret (A24)."
 ALPHA = "α is the smallest ratio observed on the sampled rounds solved to proven optimality, along π*: an empirical estimate, not a guarantee."
-STATIONARY_LEARNERS = "θ changes during the episode, but Thompson sampling and UCB assume it constant: they only exercise the pipeline."
 
 
-def make_learner(name: str, cfg: OnlineConfig, n_classes: int, seeds: SeedManager) -> Learner:
-    """Learner ``name``, with its own generator of the ``policy`` stream. π* is not built here."""
-    if name == "priority":
-        return Priority()
-    if name == "priority_quality":
-        return PriorityQuality()
-    if name == "random":
-        return RandomScores(seeds.generator_for("policy", name))
-    if name == "thompson":
-        return ThompsonSampling(*prior_parameters(cfg.outcomes, n_classes), seeds.generator_for("policy", name), window=None)
-    if name == "ucb":
-        return UCB(n_classes, window=None, xi=1.5)
-    raise ValueError(f"unknown learner {name!r}")
+def notes(cfg: OnlineConfig, alpha_known: bool) -> list[str]:
+    """How to read the results of ``cfg``."""
+    kind = cfg.oracle.kind
+    out = [
+        f"Regret is measured against π* = '{reference_label(kind)}'. π* is myopic and uses the same {kind} oracle: it is not an upper bound and the regret may be negative.",
+        "The per-round regret compares each plan with the one of the same oracle on the same problem and the true mean rewards: "
+        + ("with the greedy oracle it may be negative." if kind == "greedy" else "it can only be negative in rounds not solved to optimality."),
+        "Conclusions hold for the abstract model, not for a real satellite.",
+    ]
+    if kind == "greedy" and not alpha_known:
+        out.append("The approximation ratio α of the greedy oracle has not been estimated: these values are not an α-regret (A24).")
+    fixed = [x.label for x in cfg.learners if x.kind in ("ucb", "thompson") and x.window is None]
+    if fixed and cfg.nonstationarity is not None and cfg.nonstationarity.theta != "stationary":
+        out.append(f"θ changes during the episode, but these learners have no window and assume it constant: {', '.join(fixed)}.")
+    return out
 
 
 def run_episode(
@@ -77,7 +72,9 @@ def run_episode(
         on_plan: Called with the problem, the plan and whether the learner decided it.
         allow_in_flight: Keep the targets with an outcome in flight available.
         benchmark: Oracle of x*, the plan for the true μ_p on the problem seen by the learner. It
-            gives the regret per round, 0 in the rounds of E; none = not computed.
+            gives the regret per round, 0 in the rounds of E; none = not computed. When it is also
+            ``oracle`` and the scores are the true μ_p, x* is the plan itself: π* has regret 0
+            even if a time limit makes two solutions of the same problem differ.
     """
     env, results, timing = OnlineEnv(instance, outcomes, delay, allow_in_flight), [], Counter() if timing is None else timing
     truth = KnownTheta(outcomes)
@@ -97,7 +94,10 @@ def run_episode(
         c5 = time.perf_counter()
         if on_plan is not None:
             on_plan(problem, plan, controlled)
-        best = env.mean_reward(benchmark.solve(truth.select(problem), problem)) if benchmark is not None and controlled else None
+        best = None
+        if benchmark is not None and controlled:
+            mu = truth.select(problem)
+            best = env.mean_reward(plan if benchmark is oracle and np.array_equal(scores, mu) else benchmark.solve(mu, problem))
         c6 = time.perf_counter()
         result = replace(env.execute(plan, controlled), certified_ratio=solution.certified_ratio if controlled else None)
         if benchmark is not None:
@@ -182,7 +182,7 @@ class Results:
         episodes = len(self.seeds) * self.config.instance.n_rounds
         return dict(
             name=self.config.name, n_seeds=len(self.seeds), seeds=self.seeds, n_rounds=self.config.instance.n_rounds,
-            reference=dict(learner=REFERENCE, label=REFERENCE_LABEL),
+            reference=dict(learner=REFERENCE, label=reference_label(self.config.oracle.kind)),
             learners=summarize(self.rows),
             competition_ratio=dict(
                 instance=round(ratio, 3), along_reference=round(float(np.mean([s["competition_along_reference"] for s in self.per_seed])), 3),
@@ -194,7 +194,7 @@ class Results:
                 total_s=round(sum(self.timing.values()), 2),
             ),
             exact=exact,
-            notes=NOTES + ([] if exact and "alpha" in exact else [NO_ALPHA]) + ([STATIONARY_LEARNERS] if self.config.nonstationarity and self.config.nonstationarity.theta != "stationary" else []),
+            notes=notes(self.config, bool(exact and "alpha" in exact)),
         )
 
 
@@ -229,12 +229,12 @@ def make_world(cfg: OnlineConfig, seeds: SeedManager) -> World:
     return World(inst, model, EmergencyChannel(cfg.emergency, seeds, h) if cfg.emergency is not None else None, TaskDelay(seeds, cfg.max_delay_rounds))
 
 
-def replay_learner(cfg: OnlineConfig, seed: int, name: str, on_plan: Callable[[RoundProblem, Plan, bool], None]) -> tuple[World, list[RoundResult]]:
-    """One episode of learner ``name`` (or π*) as in :func:`run_seed`, showing its plans to ``on_plan``."""
+def replay_learner(cfg: OnlineConfig, seed: int, label: str, on_plan: Callable[[RoundProblem, Plan, bool], None]) -> tuple[World, list[RoundResult]]:
+    """One episode of learner ``label`` (or π*) as in :func:`run_seed`, showing its plans to ``on_plan``."""
     seeds = SeedManager(seed)
     w = make_world(cfg, seeds)
-    learner = KnownTheta(w.outcomes) if name == REFERENCE else make_learner(name, cfg, w.instance.meta.n_classes, seeds)
-    return w, run_episode(w.instance, w.outcomes, learner, GreedyOracle(), delay=w.delay, emergency=w.emergency, on_plan=on_plan, allow_in_flight=cfg.allow_in_flight)
+    learner = KnownTheta(w.outcomes) if label == REFERENCE else make_learner(cfg.learner(label), cfg.outcomes, w.instance.meta.n_classes, seeds)
+    return w, run_episode(w.instance, w.outcomes, learner, make_oracle(cfg.oracle), delay=w.delay, emergency=w.emergency, on_plan=on_plan, allow_in_flight=cfg.allow_in_flight)
 
 
 def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path | None = None) -> tuple[list[dict], dict]:
@@ -245,16 +245,16 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
     timing["generation"] += time.perf_counter() - c0
     if instance_dir is not None:
         inst.save(instance_dir / f"seed{seed:03d}")
-    k, oracle = inst.meta.n_classes, GreedyOracle()
+    k, oracle = inst.meta.n_classes, make_oracle(cfg.oracle)
     common = dict(timing=timing, delay=world.delay, emergency=channel, allow_in_flight=cfg.allow_in_flight)
     common["benchmark"] = oracle if cfg.per_round_regret else None  # not the sampler of α, which records every call
     h, n_sampled = inst.meta.n_rounds, cfg.exact.alpha_rounds
     sampler = AlphaSample(oracle, MilpOracle(cfg.exact.time_limit_s), {int(x) for x in np.linspace(1, h, n_sampled + 2)[1:-1].round()} if n_sampled < h else set(range(1, h + 1)))
     # the exact solutions are not part of the time of the oracle
-    reference = run_episode(inst, model, KnownTheta(model), sampler, **({**common, "timing": Counter()} if n_sampled else common))
+    reference = run_episode(inst, model, KnownTheta(model), sampler if n_sampled else oracle, **({**common, "timing": Counter()} if n_sampled else common))
     rows = regret_rows(seed, REFERENCE, reference, reference)
-    for name in cfg.learners:
-        rows += regret_rows(seed, name, run_episode(inst, model, make_learner(name, cfg, k, seeds), oracle, **common), reference)
+    for spec in cfg.learners:
+        rows += regret_rows(seed, spec.label, run_episode(inst, model, make_learner(spec, cfg.outcomes, k, seeds), oracle, **common), reference)
     if cfg.exact.reference:
         exact = MilpOracle(cfg.exact.time_limit_s)
         rows += regret_rows(seed, EXACT_REFERENCE, run_episode(inst, model, KnownTheta(model), exact, **{**common, "timing": Counter()}), reference)

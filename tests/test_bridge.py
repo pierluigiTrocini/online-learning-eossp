@@ -92,7 +92,7 @@ def test_instance_matches_the_catalogue(extracted):
 
 def test_extracted_instance_runs_in_the_runner(extracted, tmp_path):
     cfg, folder, _ = extracted
-    online = online_config(cfg, folder, range(1), learners=["thompson", "random"])
+    online = online_config(cfg, folder, range(1), learners=[{"kind": "thompson", "label": "ts", "window": 8}, {"kind": "random"}])
     assert (online.outcomes, online.nonstationarity, online.emergency) == (cfg.outcomes, cfg.nonstationarity, cfg.emergency)
     res = run_experiment(online, [0])
     assert len(res.rows) == 9 and [r["controlled"] for r in res.rows[:3]] == [True, False, True] and res.rows[0]["reward"] > 0

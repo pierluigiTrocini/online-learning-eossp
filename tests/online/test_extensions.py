@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from problems import specs
 from pydantic import ValidationError
 
 from eosol.core.emergency import EmergencyChannel
@@ -27,7 +28,7 @@ BASE = load_online_config(Path(__file__).parents[2] / "configs" / "online" / "sy
 def small(n_rounds=12, **kw) -> OnlineConfig:
     raw = BASE.model_dump()
     raw["instance"].update(n_rounds=n_rounds, arrivals_per_round=10)
-    return OnlineConfig.model_validate({**raw, **kw})
+    return OnlineConfig.model_validate({**raw, "learners": specs(), **kw})
 
 
 # --- D1: delay ---------------------------------------------------------------------------

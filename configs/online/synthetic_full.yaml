@@ -1,9 +1,14 @@
 # As synthetic_small, with delayed feedback, non-stationarity and emergency rounds. Every value is neutral.
-schema_version: 1
+schema_version: 2
 name: synthetic_full
 n_seeds: 20                # one instance, one θ and one realization of the outcomes per seed
-learners: [thompson, ucb, priority_quality, priority, random]  # known_theta (π*) always runs
-oracle: greedy
+learners:                  # known_theta (π*) always runs; W and ξ are provisional
+  - {label: ucb_window,       kind: ucb,      window: 40,   xi: 0.1}
+  - {label: ucb_window_xi15,  kind: ucb,      window: 40,   xi: 1.5}
+  - {label: ts_window,        kind: thompson, window: 40}
+  - {label: ucb_no_window,    kind: ucb,      window: null, xi: 0.1}
+  - {label: priority_quality, kind: priority_quality}
+oracle: {kind: greedy}     # or {kind: milp, time_limit_s: 60}
 instance:
   n_satellites: 2
   n_classes: 8             # K: abstract classes

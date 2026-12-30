@@ -251,6 +251,56 @@ class NonStationarity(_Strict):
             raise ValueError("energy_step_round is after the last round")
 
 
+# --- learners and oracle: same descriptions for the abstract experiments and the simulator ---
+
+_LABEL = Field(pattern=r"^[A-Za-z0-9_.-]+$", description="Name in tables and figures, unique in an experiment.")
+_WINDOW = Field(ge=1, description="W in rounds, by round of execution; null = no window, for a constant θ.")
+
+
+class UcbLearner(_Strict):
+    """UCB with a sliding window. ``window`` and ``xi`` have no default: they must be tuned."""
+
+    kind: Literal["ucb"] = "ucb"
+    label: str = _LABEL
+    window: int | None = _WINDOW
+    xi: float = Field(gt=0, description="ξ, width of the bonus.")
+
+
+class ThompsonLearner(_Strict):
+    """Thompson sampling with a sliding window, with the prior of the outcome model."""
+
+    kind: Literal["thompson"] = "thompson"
+    label: str = _LABEL
+    window: int | None = _WINDOW
+
+
+class ReferenceLearner(_Strict):
+    """References that learn nothing. The label is the kind, unless given."""
+
+    kind: Literal["priority", "priority_quality", "random"]
+    label: str = _LABEL
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_label(cls, data):
+        return {"label": data.get("kind"), **data} if isinstance(data, dict) else data
+
+
+LearnerSpec = Annotated[Union[UcbLearner, ThompsonLearner, ReferenceLearner], Field(discriminator="kind")]
+
+
+class GreedySpec(_Strict):
+    kind: Literal["greedy"] = "greedy"
+
+
+class MilpSpec(_Strict):
+    kind: Literal["milp"] = "milp"
+    time_limit_s: float = Field(default=60.0, gt=0, description="Limit per round [s]. When it expires the best plan found is used, and certified_ratio is below 1.")
+
+
+OracleSpec = Annotated[Union[GreedySpec, MilpSpec], Field(discriminator="kind")]
+
+
 class Emergency(_Strict):
     """Emergency channel: rounds t ∈ E whose plan is imposed from outside."""
 

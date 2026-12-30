@@ -8,7 +8,9 @@ from typing import Literal
 import yaml
 from pydantic import Field, model_validator
 
-from eosol.config.models import Emergency, NonStationarity, Outcomes, Satellite, _Strict
+from eosol.config.models import (
+    Emergency, GreedySpec, LearnerSpec, NonStationarity, OracleSpec, Outcomes, ReferenceLearner, Satellite, ThompsonLearner, UcbLearner, _Strict,
+)
 
 
 class SyntheticInstance(_Strict):
@@ -68,7 +70,17 @@ class Exact(_Strict):
         return self
 
 
-LearnerName = Literal["priority", "priority_quality", "random", "thompson", "ucb"]
+#: Learners of the thesis and their references. W = 40 and ξ = 0.1 are provisional, until they are tuned.
+DEFAULT_LEARNERS: list[LearnerSpec] = [
+    UcbLearner(label="ucb_window", window=40, xi=0.1),
+    UcbLearner(label="ucb_window_xi15", window=40, xi=1.5),
+    ThompsonLearner(label="ts_window", window=40),
+    UcbLearner(label="ucb_no_window", window=None, xi=0.1),
+    ReferenceLearner(kind="priority_quality"),
+]
+
+#: Labels of π* in the tables.
+RESERVED_LABELS = ("known_theta", "known_theta_exact")
 
 
 class OnlineConfig(_Strict):
@@ -78,12 +90,12 @@ class OnlineConfig(_Strict):
     learners. The reference π* (``known_theta``) always runs and is not listed.
     """
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2  # 2: learners and oracle are objects
     name: str
     n_seeds: int = Field(default=20, gt=0)
     first_seed: int = Field(default=0, ge=0)
-    learners: list[LearnerName] = Field(default=["thompson", "ucb", "priority_quality", "priority", "random"], min_length=1)
-    oracle: Literal["greedy"] = Field(default="greedy", description="One oracle for every learner, π* included.")
+    learners: list[LearnerSpec] = Field(default=DEFAULT_LEARNERS, min_length=1)
+    oracle: OracleSpec = Field(default=GreedySpec(), description="One oracle for every learner, π* included. The plans of the emergency channel are always greedy.")
     instance: SyntheticInstance | StoredInstances
     outcomes: Outcomes = Outcomes()
     max_delay_rounds: int = Field(default=0, ge=0, description="δ_max (A15). δ_p is uniform in 0..δ_max and depends only on the task.")
@@ -95,6 +107,8 @@ class OnlineConfig(_Strict):
 
     @model_validator(mode="after")
     def _check_changes(self) -> OnlineConfig:
+        if self.oracle.kind != "greedy" and self.exact.alpha_rounds:
+            raise ValueError("exact.alpha_rounds and exact.reference measure the greedy oracle: they need oracle.kind = greedy")
         if self.exact.alpha_rounds > self.instance.n_rounds:
             raise ValueError("alpha_rounds cannot exceed n_rounds")
         if self.emergency is not None:
@@ -104,10 +118,24 @@ class OnlineConfig(_Strict):
         return self
 
     @model_validator(mode="after")
-    def _unique_learners(self) -> OnlineConfig:
-        if len(set(self.learners)) != len(self.learners):
-            raise ValueError("learners must be unique")
+    def _check_learners(self) -> OnlineConfig:
+        labels = [x.label for x in self.learners]
+        if len(set(labels)) != len(labels):
+            raise ValueError(f"the labels of the learners must be unique: {labels}")
+        if reserved := set(labels) & set(RESERVED_LABELS):
+            raise ValueError(f"reserved labels: {sorted(reserved)}; π* always runs and is not listed")
+        shortest = 2 * (self.max_delay_rounds + 1)
+        for x in self.learners:
+            if getattr(x, "window", None) is not None and x.window < shortest:
+                raise ValueError(f"window of {x.label!r} is {x.window}: with max_delay_rounds = {self.max_delay_rounds} it must be at least {shortest}")
         return self
+
+    def learner(self, label: str) -> LearnerSpec:
+        """Description of the learner ``label``."""
+        for x in self.learners:
+            if x.label == label:
+                return x
+        raise ValueError(f"unknown learner {label!r}: the experiment has {[x.label for x in self.learners]}")
 
 
 def load_online_config(path: str | Path) -> OnlineConfig:

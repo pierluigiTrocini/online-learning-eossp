@@ -18,12 +18,12 @@ from pathlib import Path
 
 import numpy as np
 
-from eosol.core.learners import KnownTheta
-from eosol.core.oracles import GreedyOracle
+from eosol.core.learners import KnownTheta, make_learner
+from eosol.core.milp import make_oracle
 from eosol.online.config import OnlineConfig, load_online_config
 from eosol.online.in_flight import Attempt, LostTargets, lost_targets
 from eosol.online.regret import REFERENCE, mean_and_stderr
-from eosol.online.runner import make_learner, make_world, run_episode
+from eosol.online.runner import make_world, run_episode
 from eosol.provenance import git_commit, git_dirty
 from eosol.seeding import SeedManager
 
@@ -36,7 +36,8 @@ def run_one_seed(cfg: OnlineConfig, seed: int) -> list[dict]:
     """One row per learner and rule."""
     seeds, rows = SeedManager(seed), []
     w = make_world(cfg, seeds)
-    for name in (REFERENCE, *cfg.learners):
+    for spec in (None, *cfg.learners):  # None: π*
+        name = REFERENCE if spec is None else spec.label
         for rule, allow in RULES.items():
             attempts: list[Attempt] = []
 
@@ -47,8 +48,8 @@ def run_one_seed(cfg: OnlineConfig, seed: int) -> list[dict]:
                     o = w.outcomes.realize(x, int(problem.cell[n]), float(p.off_nadir_deg[n]), problem.t)
                     attempts.append(Attempt(problem.t, int(p.target[n]), bool(o.success), problem.t + w.delay(x) + 1))
 
-            learner = KnownTheta(w.outcomes) if name == REFERENCE else make_learner(name, cfg, w.instance.meta.n_classes, seeds)
-            out = run_episode(w.instance, w.outcomes, learner, GreedyOracle(), delay=w.delay, emergency=w.emergency, on_plan=record, allow_in_flight=allow)
+            learner = KnownTheta(w.outcomes) if spec is None else make_learner(spec, cfg.outcomes, w.instance.meta.n_classes, seeds)
+            out = run_episode(w.instance, w.outcomes, learner, make_oracle(cfg.oracle), delay=w.delay, emergency=w.emergency, on_plan=record, allow_in_flight=allow)
             rows.append(dict(
                 seed=seed, learner=name, rule=rule, reward=sum(r.reward for r in out), reward_controlled=sum(r.reward for r in out if r.controlled),
                 duplicates_per_round=float(np.mean([r.n_duplicates for r in out])), tasks_per_round=float(np.mean([r.n_tasks for r in out])),

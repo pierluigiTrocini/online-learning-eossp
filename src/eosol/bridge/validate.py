@@ -40,7 +40,7 @@ def validate_plans(scenario: ScenarioConfig, online: OnlineConfig, learner: str,
         scenario: Scenario the instance was extracted from, with the seed to check and
             ``features.joint_plan``.
         online: Experiment built by :func:`~eosol.bridge.extract.online_config`.
-        learner: Learner of the runner, or ``known_theta`` for π*.
+        learner: Label of a learner of the experiment, or ``known_theta`` for π*.
         sink: Receives the log of the simulated episode, for the viewer.
 
     Returns:
