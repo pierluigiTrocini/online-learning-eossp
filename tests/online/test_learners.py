@@ -5,7 +5,7 @@ import pytest
 from problems import problem
 
 from eosol.config.models import Outcomes
-from eosol.core.learners import UCB, KnownTheta, Priority, PriorityQuality, RandomScores, ThompsonSampling
+from eosol.core.learners import UCB, KnownTheta, Priority, PriorityQuality, RandomScores, ThompsonSampling, WindowStatistics
 from eosol.core.outcomes import NOT_EXECUTED, OBSERVED, Feedback, OutcomeModel, QualityModel
 from eosol.core.theta import StationaryTheta
 from eosol.seeding import SeedManager
@@ -50,7 +50,34 @@ def test_statistics_by_hand(which):
     learner.update([_feedback(0, 1), _feedback(0, 0), _feedback(2, 1)])
     learner.update([])
     learner.update([_feedback(0, 1), Feedback("s|t|1", 2, 1, NOT_EXECUTED, None, None)])
-    assert learner.stats.n.tolist() == [3, 0, 1, 0] and learner.stats.s.tolist() == [2, 0, 1, 0]
+    n, s = learner.stats.counts(2)
+    assert n.tolist() == [3, 0, 1, 0] and s.tolist() == [2, 0, 1, 0]
+
+
+@pytest.mark.parametrize("delay", [0, 1, 3])
+def test_an_outcome_leaves_the_window_by_round_of_execution(delay):
+    """Executed in round 5, W = 4: it counts from its arrival to round 9, whatever the delay."""
+    stats, seen = WindowStatistics(4, window=4), []
+    for t in range(5, 13):
+        if t == 5 + delay + 1:
+            stats.update([Feedback("s|t|0", 5, 2, OBSERVED, 1, 0.8)])
+        n, s = stats.counts(t)
+        assert n[2] == s[2] and n.sum() == n[2]
+        seen += [t] if n[2] else []
+    assert seen == list(range(5 + delay + 1, 10))
+
+
+def test_window_statistics():
+    """Observations of rounds 1..6, one per round, always in class 0."""
+    obs = [Feedback("s|t|0", r, 0, OBSERVED, r % 2, 0.0) for r in range(1, 7)]
+    windowed, whole = WindowStatistics(2, window=2), WindowStatistics(2)
+    for x in (windowed, whole):
+        x.update(obs)
+    assert [x.tolist() for x in windowed.counts(7)] == [[2, 0], [1, 0]]  # rounds 5 and 6
+    assert [x.tolist() for x in windowed.counts(6)] == [[3, 0], [1, 0]]  # 4, 5 and 6: counts() removed nothing
+    assert [x.tolist() for x in whole.counts(500)] == [[6, 0], [3, 0]]
+    windowed.update([Feedback("s|t|0", 1, 1, OBSERVED, 1, 0.8)])  # it arrives when it is already too old
+    assert windowed.counts(7)[0].tolist() == [2, 0]
 
 
 def test_ucb_index():

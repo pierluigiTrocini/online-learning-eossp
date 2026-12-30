@@ -87,21 +87,32 @@ class RandomScores(_Memoryless):
         return 1.0 - self._rng.uniform(size=len(problem))
 
 
-class ClassStatistics:
-    """Sufficient statistics of the stationary case: n_c observed outcomes, S_c clear skies.
+class WindowStatistics:
+    """Observations (s, c, Z) of the last W rounds: n_c outcomes and S_c clear skies per class.
 
-    Every observed Z counts, duplicates included (§5.5); a task that was not executed does not.
+    s is the round of execution, not of arrival: at round t an outcome counts if t − s ≤ W, so
+    it leaves the window at round s + W + 1 whatever its delay. Every observed Z counts; a task
+    that was not executed does not.
+
+    Args:
+        n_classes: K.
+        window: W in rounds; ``None`` = no window.
     """
 
-    def __init__(self, n_classes: int) -> None:
-        self.n = np.zeros(n_classes)
-        self.s = np.zeros(n_classes)
+    def __init__(self, n_classes: int, window: int | None = None) -> None:
+        self.n_classes, self.window = n_classes, window
+        self._rounds: dict[int, np.ndarray] = {}  # s → array (2, K): outcomes and clear skies
 
     def update(self, feedback: Sequence[Feedback]) -> None:
         for f in feedback:
             if f.clear_sky is not None:
-                self.n[f.cell] += 1
-                self.s[f.cell] += f.clear_sky
+                x = self._rounds.setdefault(f.round, np.zeros((2, self.n_classes)))
+                x[:, f.cell] += 1, f.clear_sky
+
+    def counts(self, t: int) -> tuple[np.ndarray, np.ndarray]:
+        """n and S in the window of round ``t``. It does not change the state."""
+        n, s = sum((x for r, x in self._rounds.items() if self.window is None or t - r <= self.window), np.zeros((2, self.n_classes)))
+        return n, s
 
 
 class ThompsonSampling:
@@ -114,13 +125,14 @@ class ThompsonSampling:
 
     def __init__(self, alpha: np.ndarray, beta: np.ndarray, rng: np.random.Generator) -> None:
         self.alpha, self.beta, self._rng = np.asarray(alpha, dtype=float), np.asarray(beta, dtype=float), rng
-        self.stats = ClassStatistics(len(self.alpha))
+        self.stats = WindowStatistics(len(self.alpha))
 
     def update(self, feedback: Sequence[Feedback]) -> None:
         self.stats.update(feedback)
 
     def select(self, problem: RoundProblem) -> np.ndarray:
-        theta = self._rng.beta(self.alpha + self.stats.s, self.beta + self.stats.n - self.stats.s)
+        n, s = self.stats.counts(problem.t)
+        theta = self._rng.beta(self.alpha + s, self.beta + n - s)
         return known_weight(problem) * theta[problem.cell]
 
 
@@ -133,14 +145,15 @@ class UCB:
     name = "ucb"
 
     def __init__(self, n_classes: int) -> None:
-        self.stats = ClassStatistics(n_classes)
+        self.stats = WindowStatistics(n_classes)
 
     def update(self, feedback: Sequence[Feedback]) -> None:
         self.stats.update(feedback)
 
     def index(self, t: int) -> np.ndarray:
-        n = np.maximum(self.stats.n, 1.0)
-        return np.where(self.stats.n > 0, np.minimum(1.0, self.stats.s / n + np.sqrt(1.5 * np.log(t) / n)), 1.0)
+        n, s = self.stats.counts(t)
+        seen = np.maximum(n, 1.0)
+        return np.where(n > 0, np.minimum(1.0, s / seen + np.sqrt(1.5 * np.log(t) / seen)), 1.0)
 
     def select(self, problem: RoundProblem) -> np.ndarray:
         return known_weight(problem) * self.index(problem.t)[problem.cell]
