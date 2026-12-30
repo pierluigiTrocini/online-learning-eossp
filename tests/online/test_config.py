@@ -37,6 +37,16 @@ def test_the_files_agree():
     assert [x.nonstationarity.theta if x.nonstationarity else None for x in bench] == [None, "piecewise", "drift"]
 
 
+def test_the_wide_files_agree():
+    """Three environments that differ only in θ, with the learners, the delay and the satellites of the small ones."""
+    wide = {x: load_online_config(CONFIGS / f"wide_{x}.yaml") for x in ("stationary", "piecewise", "drift")}
+    assert len({x.model_copy(update={"name": "", "nonstationarity": None}).model_dump_json() for x in wide.values()}) == 1
+    for kind, x in wide.items():
+        bench = load_online_config(CONFIGS / f"bench_{kind}.yaml")
+        assert (x.learners, x.max_delay_rounds, x.outcomes, x.instance.satellite) == (bench.learners, bench.max_delay_rounds, bench.outcomes, bench.instance.satellite)
+        assert (x.nonstationarity is None) == (kind == "stationary") and x.instance.n_classes == 72
+
+
 @pytest.mark.parametrize("learners, message", [
     (["ucb"], "valid dictionary|Unable to extract"),
     ([dict(kind="ucb", label="a", window=40)], "xi"),
