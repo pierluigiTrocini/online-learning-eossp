@@ -23,6 +23,7 @@ from eosol.core.oracles import GreedyOracle, Oracle, dp_upper_bound, plan_value
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.plan import Plan, RoundProblem
 from eosol.core.theta import VaryingTheta, make_theta, prior_parameters
+from eosol.online.clairvoyant import clairvoyant
 from eosol.online.config import OnlineConfig
 from eosol.online.env import OnlineEnv, RoundResult, TaskDelay
 from eosol.online.instance import MIN_COMPETITION, Instance, competition_ratio, with_changes
@@ -124,10 +125,25 @@ class Results:
     timing: Counter  # [s], over all seeds
 
     def exact_summary(self) -> dict | None:
-        """Estimate of α and α-regret; None when no round was solved exactly."""
+        """Estimate of α, α-regret and regret against V*_H; None when nothing was solved exactly."""
+        out = self._alpha_summary() | self._clairvoyant_summary()
+        return out or None
+
+    def _clairvoyant_summary(self) -> dict:
+        if not self.config.exact.clairvoyant:
+            return {}
+        best = np.array([s["clairvoyant"]["bound"] for s in self.per_seed])
+        stats = {}
+        for name in dict.fromkeys(r["learner"] for r in self.rows):
+            gained = [sum(r["reward"] for r in self.rows if r["learner"] == name and r["seed"] == s and r["controlled"]) for s in self.seeds]
+            mean, err = mean_and_stderr(best - np.array(gained))
+            stats[name] = dict(mean=round(float(mean), 6), stderr=None if err is None else round(float(err), 6))
+        return dict(clairvoyant_regret=stats, clairvoyant_not_proven=sum(not s["clairvoyant"]["optimal"] for s in self.per_seed))
+
+    def _alpha_summary(self) -> dict:
         samples = [x for s in self.per_seed for x in s.get("alpha", [])]
         if not samples:
-            return None
+            return {}
         ratios = [x["ratio"] for x in samples]
         alpha = min(ratios)
         out = dict(alpha=dict(min=alpha, mean=round(float(np.mean(ratios)), 6), n_rounds=len(ratios), n_not_proven=sum(not x["optimal"] for x in samples)), note=ALPHA)
@@ -158,7 +174,7 @@ class Results:
                 total_s=round(sum(self.timing.values()), 2),
             ),
             exact=exact,
-            notes=NOTES + ([] if exact else [NO_ALPHA]) + ([STATIONARY_LEARNERS] if self.config.nonstationarity and self.config.nonstationarity.theta != "stationary" else []),
+            notes=NOTES + ([] if exact and "alpha" in exact else [NO_ALPHA]) + ([STATIONARY_LEARNERS] if self.config.nonstationarity and self.config.nonstationarity.theta != "stationary" else []),
         )
 
 
@@ -195,6 +211,9 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
         info["alpha"] = sampler.samples
     if cfg.exact.reference:
         info["exact_not_proven"] = exact.n_unproven
+    if cfg.exact.clairvoyant:
+        best = clairvoyant(inst, model, channel.rounds if channel is not None else frozenset(), cfg.exact.time_limit_s)
+        info["clairvoyant"] = dict(value=round(best.value, 6), bound=round(best.bound, 6), optimal=best.optimal)
     if channel is not None:
         info["emergency_rounds"] = sorted(channel.rounds)
     if isinstance(theta, VaryingTheta):  # ``theta`` is θ_1; the path is a function of config and seed

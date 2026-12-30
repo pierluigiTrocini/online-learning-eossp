@@ -1,0 +1,41 @@
+# As synthetic_small, on 20 rounds and with fewer requests, so that the exact solvers cover the whole horizon.
+schema_version: 1
+name: synthetic_tiny
+n_seeds: 20                # one instance, one θ and one realization of the outcomes per seed
+learners: [thompson, ucb, priority_quality, priority, random]  # known_theta (π*) always runs
+oracle: greedy
+instance:
+  n_satellites: 2
+  n_classes: 8             # K: abstract classes
+  n_rounds: 20             # H
+  period_s: 5615           # Π
+  lit_s: 2800
+  cells_per_pass: 4
+  p_visible: 0.5
+  arrivals_per_round: 6
+  lifetime_rounds: 10      # deadline b_i, 10 rounds after the arrival
+  altitude_km: 450
+  ground_speed_km_s: 7.06
+  delta_s: 10
+  satellite:
+    observation_s: 10      # d_p
+    memory_budget: 5       # M^C [images]
+    memory_rate: 0.1       # M^I [images/s]: one image per observation
+    energy_budget: 100.0e+3  # E^C [J]
+    imaging_power_w: 30    # E^I
+    slew_power_w: 30       # E^M
+    max_off_nadir_deg: 45
+    slew: {omega_max_deg_s: 1.9, alpha_max_deg_s2: 3.5, settle_s: 50, margin_s: 0}  # (A2), provisional
+outcomes:
+  nu: 0.9                  # ξ ~ Beta(κν, κ(1−ν))
+  kappa: 50
+  noise: beta
+  q_acc: 0                 # (A27): clear sky is enough
+  quality_known: true
+  prior_alpha: 1           # θ_c ~ Beta(1, 1), uniform
+  prior_beta: 1
+exact:
+  alpha_rounds: 5          # rounds per seed solved exactly, to estimate α
+  reference: true          # π* with the exact oracle: α-regret (A24)
+  clairvoyant: true        # V*_H (A22)
+  time_limit_s: 60

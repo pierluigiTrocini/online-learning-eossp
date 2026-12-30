@@ -47,7 +47,8 @@ class Exact(_Strict):
 
     alpha_rounds: int = Field(default=0, ge=0, description="Rounds per seed, evenly spaced along π*, solved exactly to estimate α.")
     reference: bool = Field(default=False, description="Also run π* with the exact oracle on every round: gives the α-regret (A24). Small instances only.")
-    time_limit_s: float = Field(default=60.0, gt=0, description="Limit of the solver for each round [s].")
+    clairvoyant: bool = Field(default=False, description="Compute V*_H (A22) for every seed. Small instances only.")
+    time_limit_s: float = Field(default=60.0, gt=0, description="Limit of the solver [s]: for each round, and for the whole horizon of V*_H.")
 
     @model_validator(mode="after")
     def _needs_alpha(self) -> Exact:
