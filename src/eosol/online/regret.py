@@ -25,7 +25,7 @@ EXACT_REFERENCE = "known_theta_exact"  # π* of (A19), with the exact oracle
 #: Columns of ``rounds.csv``.
 COLUMNS = (
     "seed", "learner", "t", "controlled", "reward", "mean_reward", "regret", "pseudo_regret", "per_round_regret",
-    "n_visible", "n_tasks", "n_successes", "n_duplicates", "memory_use", "energy_use",
+    "n_visible", "n_tasks", "n_successes", "n_duplicates", "memory_use", "energy_use", "certified_ratio",
 )
 
 
@@ -79,5 +79,7 @@ def summarize(rows: Sequence[dict]) -> dict[str, dict]:
             mean, err = mean_and_stderr(cumulative(rows, name, column)[:, -1])
             stats[column] = dict(mean=round(float(mean), 6), stderr=None if err is None else round(float(err), 6))
         per_round = {c: round(float(np.mean([r[c] for r in mine])), 4) for c in ("n_visible", "n_tasks", "n_successes", "n_duplicates")}
+        ratios = [r["certified_ratio"] for r in mine if r["certified_ratio"] is not None]
+        stats["certified_ratio"] = dict(mean=round(float(np.mean(ratios)), 6), min=round(min(ratios), 6)) if ratios else None
         out[name] = dict(**stats, per_round=per_round, max_memory_use=max(r["memory_use"] for r in mine), max_energy_use=round(max(r["energy_use"] for r in mine), 6))
     return out

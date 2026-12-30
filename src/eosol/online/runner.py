@@ -20,7 +20,7 @@ import yaml
 from eosol.core.emergency import EmergencyChannel
 from eosol.core.learners import UCB, KnownTheta, Learner, Priority, PriorityQuality, RandomScores, ThompsonSampling
 from eosol.core.milp import MilpOracle
-from eosol.core.oracles import GreedyOracle, Oracle, dp_upper_bound, plan_value
+from eosol.core.oracles import GreedyOracle, Oracle, QuickBound, dp_upper_bound, plan_value
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.plan import Plan, RoundProblem
 from eosol.core.theta import VaryingTheta, make_theta, prior_parameters
@@ -92,13 +92,14 @@ def run_episode(
         controlled = emergency is None or emergency.controls(t)
         scores = learner.select(problem) if controlled else None
         c4 = time.perf_counter()
-        plan = oracle.solve(scores, problem) if controlled else emergency.plan(problem)[0]
+        solution = oracle.solve_full(scores, problem) if controlled else None
+        plan = solution.plan if controlled else emergency.plan(problem)[0]
         c5 = time.perf_counter()
         if on_plan is not None:
             on_plan(problem, plan, controlled)
         best = env.mean_reward(benchmark.solve(truth.select(problem), problem)) if benchmark is not None and controlled else None
         c6 = time.perf_counter()
-        result = env.execute(plan, controlled)
+        result = replace(env.execute(plan, controlled), certified_ratio=solution.certified_ratio if controlled else None)
         if benchmark is not None:
             result = replace(result, per_round_regret=0.0 if best is None else best - result.mean_reward)
         results.append(result)
@@ -107,7 +108,7 @@ def run_episode(
     return results
 
 
-class AlphaSample:
+class AlphaSample(QuickBound):
     """Oracle of π* that also solves some rounds exactly, to estimate α. The plans stay greedy.
 
     Args:

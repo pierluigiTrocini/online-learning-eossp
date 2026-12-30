@@ -74,7 +74,7 @@ def test_uncontrolled_rounds_are_excluded():
 
 def test_cumulative_and_standard_error():
     rows = [dict(seed=s, learner="x", t=t, regret=float(s), pseudo_regret=0.0, per_round_regret=None, reward=1.0, n_visible=1, n_tasks=1, n_successes=1,
-                 n_duplicates=0, memory_use=0.2, energy_use=0.1) for s in (1, 3) for t in (1, 2)]
+                 n_duplicates=0, memory_use=0.2, energy_use=0.1, certified_ratio=None) for s in (1, 3) for t in (1, 2)]
     assert cumulative(rows, "x", "regret").tolist() == [[1.0, 2.0], [3.0, 6.0]]
     assert summarize(rows)["x"]["regret"] == dict(mean=4.0, stderr=2.0)
     assert summarize(rows[:2])["x"]["regret"] == dict(mean=2.0, stderr=None) and summarize(rows)["x"]["per_round_regret"] is None
@@ -112,6 +112,15 @@ def test_regret_per_round_changes_nothing_else():
     assert info_on == info_off and len(info_on["alpha"]) == 4
     assert all(r["per_round_regret"] is None for r in off)
     assert [{**r, "per_round_regret": None} for r in on] == off
+
+
+def test_certified_ratio():
+    """In (0, 1] in the rounds of the learner, empty in those of the emergency channel."""
+    res = run_experiment(small(**DELAYED), [0])
+    assert all((r["certified_ratio"] is None) == (r["t"] in (4, 9)) for r in res.rows)
+    x = [r["certified_ratio"] for r in res.rows if r["learner"] == "ucb" and r["controlled"]]
+    assert 0 < min(x) <= max(x) <= 1
+    assert res.summary()["learners"]["ucb"]["certified_ratio"] == dict(mean=round(float(np.mean(x)), 6), min=round(min(x), 6))
 
 
 @pytest.mark.parametrize("seeds, learners", [([0, 1], None), ([4], ["priority"])])

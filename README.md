@@ -131,6 +131,8 @@ The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row 
 
 Two regrets are reported. The trajectory regret (`pseudo_regret`) compares a learner with π* along its own history. The per-round regret compares each plan with the plan of the same oracle for the true mean rewards, on the same problem the learner had to solve; `per_round_regret: false` skips it.
 
+`certified_ratio` is the value of a plan divided by an upper bound on the optimum of the round: the true ratio is at least that, and a low value may come from a loose bound.
+
 A target photographed in a round is not available again until its feedback arrives. `allow_in_flight: true` removes this rule; `scripts/compare_in_flight.py` compares the rewards with and without it.
 
 `configs/online/synthetic_full.yaml` adds delayed feedback, a θ that changes three times, a priority event, a loss of the energy budget and emergency rounds.

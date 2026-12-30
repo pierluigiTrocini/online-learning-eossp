@@ -10,7 +10,7 @@ from problems import problem, random_problem, short_rounds
 from pydantic import ValidationError
 
 from eosol.core.milp import MilpOracle
-from eosol.core.oracles import EnumerationOracle, GreedyOracle, dp_upper_bound, plan_value
+from eosol.core.oracles import EnumerationOracle, GreedyOracle, dp_upper_bound, plan_value, quick_upper_bound
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.plan import InfeasiblePlan, Plan, find_violations, validate_plan
 from eosol.core.theta import StationaryTheta, make_theta
@@ -63,6 +63,7 @@ def test_a_stopped_solver_still_gives_a_plan_and_a_bound():
     res = MilpOracle(time_limit_s=1e-3).solve_full(s, prob)
     validate_plan(prob, res.plan)
     assert not res.optimal and res.bound >= res.value >= plan_value(s, prob, GreedyOracle().solve(s, prob))
+    assert res.bound <= max(quick_upper_bound(s, prob), res.value) and res.certified_ratio == res.value / res.bound < 1
 
 
 def test_alpha_and_alpha_regret():

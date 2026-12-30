@@ -6,6 +6,7 @@ not the solver.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
@@ -14,10 +15,30 @@ from eosol.core.plan import END, START, TOL, Plan, RoundProblem, find_violations
 from eosol.core.transitions import pointing_angle_deg, slew_time_s, transition_time_s
 
 
+@dataclass(frozen=True)
+class Solution:
+    """A plan and what is known about its quality."""
+
+    plan: Plan
+    value: float  # Σ s_p of the plan
+    bound: float  # proven upper bound on the optimum
+    optimal: bool  # the plan is proven optimal
+
+    @property
+    def certified_ratio(self) -> float:
+        """Guaranteed share of the optimum: value / bound, 1 when the plan is proven optimal.
+
+        The true ratio is at least this one: a loose bound lowers it, not only a poor plan.
+        """
+        return 1.0 if self.optimal or self.bound <= 0 else self.value / self.bound
+
+
 class Oracle(Protocol):
     name: str
 
     def solve(self, scores: np.ndarray, problem: RoundProblem) -> Plan: ...
+
+    def solve_full(self, scores: np.ndarray, problem: RoundProblem) -> Solution: ...
 
 
 def check_scores(scores: np.ndarray, problem: RoundProblem) -> np.ndarray:
@@ -35,7 +56,33 @@ def plan_value(scores: np.ndarray, problem: RoundProblem, plan: Plan) -> float:
     return float(sum(scores[problem.index[x]] for x in plan.task_ids))
 
 
-class GreedyOracle:
+def quick_upper_bound(scores: np.ndarray, problem: RoundProblem) -> float:
+    """Upper bound of a round from (9) and (12) only, without solving anything.
+
+    Sum of the largest scores among distinct targets, each with its best task, in number Σ_j m_j;
+    m_j is the largest number of images that the memory of satellite j allows.
+    """
+    s, p = check_scores(scores, problem), problem.tasks
+    images = 0
+    for j, sat in enumerate(problem.satellites):
+        shortest = p.duration_s[p.sat == j].min(initial=np.inf)
+        images += int((problem.memory_budget[j] + TOL) // (shortest * sat.memory_rate)) if np.isfinite(shortest) else 0
+    targets, which = np.unique(p.target, return_inverse=True)
+    best = np.zeros(len(targets))  # a score ≤ 0 never helps
+    np.maximum.at(best, which, s)
+    return float(np.sort(best)[::-1][:images].sum())
+
+
+class QuickBound:
+    """Mixin: certifies the plan of an oracle with :func:`quick_upper_bound`."""
+
+    def solve_full(self, scores: np.ndarray, problem: RoundProblem) -> Solution:
+        plan = self.solve(scores, problem)
+        value, bound = plan_value(scores, problem, plan), quick_upper_bound(scores, problem)
+        return Solution(plan, value, max(bound, value), value >= bound)
+
+
+class GreedyOracle(QuickBound):
     """Insertion by decreasing score (ties by task id); scores ≤ 0 are ignored.
 
     A task enters at its place in time if (9), (A3) or (A5), (12) and (13) still hold. No swap
@@ -94,7 +141,7 @@ class GreedyOracle:
         return problem.memory_budget[j] - imaging_s * problem.satellites[j].memory_rate + TOL
 
 
-class EnumerationOracle:
+class EnumerationOracle(QuickBound):
     """Exact optimum by complete enumeration. For tests, on tiny problems only."""
 
     name = "enumeration"

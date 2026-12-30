@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from problems import problem, random_problem
 
-from eosol.core.oracles import EnumerationOracle, GreedyOracle, plan_value
+from eosol.core.oracles import EnumerationOracle, GreedyOracle, plan_value, quick_upper_bound
 from eosol.core.plan import Plan, find_violations, plan_consumption, validate_plan
 
 GREEDY, EXACT = GreedyOracle(), EnumerationOracle()
@@ -73,3 +73,34 @@ def test_active_energy_budget():
     assert len(GREEDY.solve(scores, problem(**args, energy=full)).task_ids) == 3
     tight = problem(**args, energy=full - 1)
     assert GREEDY.solve(scores, tight).task_ids == ("s0|t0|0", "s0|t2|400")
+
+
+# --- quick upper bound -------------------------------------------------------------------
+
+
+def test_quick_bound_is_above_the_optimum():
+    rng, tight = np.random.default_rng(21), 0
+    for _ in range(80):
+        prob = random_problem(rng)
+        s = rng.uniform(-0.2, 1, len(prob))
+        best, bound = plan_value(s, prob, EXACT.solve(s, prob)), quick_upper_bound(s, prob)
+        assert bound >= best - 1e-9
+        tight += bound <= best + 1e-9
+        g = GREEDY.solve_full(s, prob)
+        assert g.plan == GREEDY.solve(s, prob) and g.bound == pytest.approx(max(bound, g.value))
+        assert 0 <= g.certified_ratio <= 1 and g.certified_ratio * best <= g.value + 1e-9
+    assert 0 < tight < 80
+
+
+def test_quick_bound_by_hand():
+    """Two images of memory; the best two distinct targets are worth 0.9 and 0.5."""
+    prob = problem([0] * 4, [0, 0, 1, 2], [0, 200, 400, 600], [0.0] * 4, memory=2.9)
+    assert quick_upper_bound(np.array([0.9, 0.8, 0.5, 0.4]), prob) == pytest.approx(1.4)
+    assert quick_upper_bound(np.array([-0.9, 0.0, -0.5, 0.4]), prob) == pytest.approx(0.4)
+
+
+def test_quick_bound_of_worthless_problems():
+    empty = problem([], [], [], [], n_sat=2)
+    assert quick_upper_bound(np.empty(0), empty) == 0.0 and GREEDY.solve_full(np.empty(0), empty).certified_ratio == 1.0
+    prob = problem([0, 0], [0, 1], [0, 200], [0.0, 0.0])
+    assert quick_upper_bound(np.array([0.0, -1.0]), prob) == 0.0

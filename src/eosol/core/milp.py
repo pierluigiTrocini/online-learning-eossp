@@ -16,7 +16,7 @@ import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.sparse import coo_array
 
-from eosol.core.oracles import GreedyOracle, check_scores, plan_value
+from eosol.core.oracles import GreedyOracle, Solution, check_scores, plan_value, quick_upper_bound
 from eosol.core.plan import TOL, LastTask, Plan, RoundProblem
 from eosol.core.platform import SatelliteParams
 from eosol.core.tasks import RoundTasks
@@ -165,14 +165,6 @@ def solve_paths(
     return PathSolution(paths, bound, optimal)
 
 
-@dataclass(frozen=True)
-class MilpResult:
-    plan: Plan
-    value: float  # Σ s_p of the plan
-    bound: float  # proven upper bound on the optimum
-    optimal: bool
-
-
 class MilpOracle:
     """Optimal joint plan of a round.
 
@@ -191,8 +183,9 @@ class MilpOracle:
     def solve(self, scores: np.ndarray, problem: RoundProblem) -> Plan:
         return self.solve_full(scores, problem).plan
 
-    def solve_full(self, scores: np.ndarray, problem: RoundProblem) -> MilpResult:
-        """Plan with its value and the proven bound."""
+    def solve_full(self, scores: np.ndarray, problem: RoundProblem) -> Solution:
+        """Plan with its value and the proven bound: the smaller of the solver's and the quick one,
+        which is much tighter when the time limit expires early."""
         s, p = check_scores(scores, problem), problem.tasks
         res = solve_paths(
             s, p, np.zeros(len(p), dtype=int), problem.satellites, problem.last,
@@ -205,4 +198,5 @@ class MilpOracle:
             plans.append(GreedyOracle().solve(s, problem))
         plan = max(plans, key=lambda x: plan_value(s, problem, x))
         value = plan_value(s, problem, plan)
-        return MilpResult(plan, value, max(res.bound, value), res.optimal)
+        bound = res.bound if res.optimal else min(res.bound, quick_upper_bound(s, problem))
+        return Solution(plan, value, max(bound, value), res.optimal)

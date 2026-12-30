@@ -54,6 +54,7 @@ class RoundResult:
     memory_use: float  # largest share of M^C used by a satellite
     energy_use: float  # largest share of E^C used by a satellite
     per_round_regret: float | None = None  # Σ μ_p of x* minus Σ μ_p of the plan; filled by the runner
+    certified_ratio: float | None = None  # value of the plan over a proven bound, with the scores of the learner; filled by the runner
 
 
 def _share(used: float, budget: float) -> float:
