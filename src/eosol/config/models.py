@@ -91,8 +91,8 @@ Constellation = Annotated[Union[WalkerDelta, ExplicitConstellation], Field(discr
 class Slew(_Strict):
     """Transition time ΔT = ΔV + ΔS of the abstract model (A2). Not used by BSK-RL physics.
 
-    ΔV is the bang-bang slew with ω and α. Values are provisional until the quick test
-    (plan 01, §5.7) calibrates them on BSK-RL.
+    ΔV is the bang-bang slew with ω and α. ``scripts/calibrate_slew.py`` fits the values on
+    BSK-RL and proposes the margin.
     """
 
     omega_max_deg_s: float = Field(gt=0)

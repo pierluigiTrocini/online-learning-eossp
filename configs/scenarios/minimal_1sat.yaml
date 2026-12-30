@@ -21,8 +21,8 @@ satellite:
   imaging_power_w: 30      # E^I, BSK-RL instrument
   slew_power_w: 30         # E^M: the instrument stays on while BSK-RL slews to a target
   max_off_nadir_deg: 45
-  # (A2), provisional: calibrated by the quick test (plan 01, §5.7)
-  slew: {omega_max_deg_s: 1.9, alpha_max_deg_s2: 3.5, settle_s: 50, margin_s: 0}
+  # (A2), fitted on BSK-RL with scripts/calibrate_slew.py; the margin is provisional (95th percentile of the residuals)
+  slew: {omega_max_deg_s: 3.6, alpha_max_deg_s2: 10.0, settle_s: 53, margin_s: 17}
   bsk_sat_args: {dataStorageCapacity: 160.0e+6, instrumentBaudRate: 8.0e+6, transmitterBaudRate: -8.0e+6}
 ground:
   min_elev_deg: 10
