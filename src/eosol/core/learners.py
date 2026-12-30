@@ -118,14 +118,21 @@ class WindowStatistics:
 class ThompsonSampling:
     """w_p·θ̃_c with θ̃_c ~ Beta(α_c + S_c, β_c + n_c − S_c) (A14), one draw per class and round.
 
-    It only exercises the pipeline: the algorithms of the thesis are chosen elsewhere.
+    n_c and S_c are those of the window: outside it the class goes back to its prior.
+
+    Args:
+        alpha: α_c of the prior (A13), one per class.
+        beta: β_c of the prior.
+        rng: Generator of the ``policy`` stream.
+        window: W in rounds; ``None`` = no window, for a constant θ.
     """
 
     name = "thompson"
 
-    def __init__(self, alpha: np.ndarray, beta: np.ndarray, rng: np.random.Generator) -> None:
+    def __init__(self, alpha: np.ndarray, beta: np.ndarray, rng: np.random.Generator, window: int | None) -> None:
+        self.window = window
         self.alpha, self.beta, self._rng = np.asarray(alpha, dtype=float), np.asarray(beta, dtype=float), rng
-        self.stats = WindowStatistics(len(self.alpha))
+        self.stats = WindowStatistics(len(self.alpha), window)
 
     def update(self, feedback: Sequence[Feedback]) -> None:
         self.stats.update(feedback)

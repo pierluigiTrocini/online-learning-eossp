@@ -43,7 +43,7 @@ def _feedback(cell, z):
 
 
 def _learners(rng=None):
-    return [ThompsonSampling(np.ones(4), np.ones(4), rng or np.random.default_rng(0)), UCB(4, window=None, xi=1.5)]
+    return [ThompsonSampling(np.ones(4), np.ones(4), rng or np.random.default_rng(0), window=None), UCB(4, window=None, xi=1.5)]
 
 
 @pytest.mark.parametrize("which", [0, 1])
@@ -98,13 +98,15 @@ def test_ucb_index_is_at_most_one_and_forgets():
 
 
 def test_thompson_posterior_and_one_draw_per_class():
-    ts = ThompsonSampling(np.full(4, 2.0), np.full(4, 3.0), np.random.default_rng(0))
+    ts = ThompsonSampling(np.full(4, 2.0), np.full(4, 3.0), np.random.default_rng(0), window=40)
     ts.update([_feedback(1, 1)] * 6 + [_feedback(1, 0)] * 2)
     prob = _problem(cell=(1, 1, 1, 0))
     draws = np.array([ts.select(prob) / prob.weight for _ in range(4000)])
     assert np.ptp(draws[:, :3], axis=1).max() < 1e-12
     assert draws[:, 0].mean() == pytest.approx(8 / 13, abs=0.01)  # Beta(2 + 6, 3 + 2)
     assert draws[:, 3].mean() == pytest.approx(2 / 5, abs=0.01)
+    late = replace(prob, t=42)  # the outcomes of round 1 are outside the window: back to the prior
+    assert np.mean([ts.select(late)[0] / prob.weight[0] for _ in range(4000)]) == pytest.approx(2 / 5, abs=0.01)
 
 
 @pytest.mark.parametrize("which", [0, 1])
@@ -135,9 +137,17 @@ def test_only_the_windowed_ucb_follows_a_change():
     assert windowed == pytest.approx(np.minimum(1, np.array([0.3, 0.5, 0.1, 0.9]) + np.sqrt(0.1 * np.log(40) / 40)))
 
 
+def test_only_the_windowed_thompson_sampling_follows_a_change():
+    prob, best = problem([0] * 4, range(4), [0, 200, 400, 600], [0.0] * 4, cell=range(4), weight=np.ones(4)), []
+    for w in (40, None):
+        ts = _after_a_change(ThompsonSampling(np.ones(4), np.ones(4), np.random.default_rng(3), window=w))
+        best.append(np.bincount([np.argmax(ts.select(replace(prob, t=341))) for _ in range(500)], minlength=4) / 500)
+    assert best[0][3] > 0.95 and best[1][0] > 0.95
+
+
 def test_same_seed_same_choices():
     def scores():
-        ts = ThompsonSampling(np.ones(4), np.ones(4), SeedManager(5).generator_for("policy", "thompson"))
+        ts = ThompsonSampling(np.ones(4), np.ones(4), SeedManager(5).generator_for("policy", "thompson"), window=40)
         return [ts.select(_problem()).tolist() for _ in range(3)]
 
     assert scores() == scores()
