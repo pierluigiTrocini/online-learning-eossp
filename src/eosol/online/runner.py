@@ -11,7 +11,7 @@ import json
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -35,6 +35,7 @@ from eosol.seeding import SeedManager
 
 NOTES = [
     f"Regret is measured against π* = '{REFERENCE_LABEL}'. π* is myopic and uses the same greedy oracle: it is not an upper bound and the regret may be negative.",
+    "The per-round regret compares each plan with the one of the same oracle on the same problem and the true mean rewards: with the greedy oracle it may be negative.",
     "Conclusions hold for the abstract model, not for a real satellite.",
 ]
 NO_ALPHA = "The approximation ratio α of the greedy oracle has not been estimated: these values are not an α-regret (A24)."
@@ -61,6 +62,7 @@ def run_episode(
     instance: Instance, outcomes: OutcomeModel, learner: Learner, oracle: Oracle, timing: Counter | None = None,
     delay: Callable[[str], int] | None = None, emergency: EmergencyChannel | None = None,
     on_plan: Callable[[RoundProblem, Plan, bool], None] | None = None, allow_in_flight: bool = False,
+    benchmark: Oracle | None = None,
 ) -> list[RoundResult]:
     """One episode of ``learner``: the protocol of §6.1, one result per round.
 
@@ -74,8 +76,11 @@ def run_episode(
         emergency: Channel that imposes the plan of the rounds in E. The learner is not asked.
         on_plan: Called with the problem, the plan and whether the learner decided it.
         allow_in_flight: Keep the targets with an outcome in flight available.
+        benchmark: Oracle of x*, the plan for the true μ_p on the problem seen by the learner. It
+            gives the regret per round, 0 in the rounds of E; none = not computed.
     """
     env, results, timing = OnlineEnv(instance, outcomes, delay, allow_in_flight), [], Counter() if timing is None else timing
+    truth = KnownTheta(outcomes)
     for t in range(1, instance.meta.n_rounds + 1):
         c0 = time.perf_counter()
         feedback = env.deliver(t)
@@ -91,9 +96,14 @@ def run_episode(
         c5 = time.perf_counter()
         if on_plan is not None:
             on_plan(problem, plan, controlled)
-        results.append(env.execute(plan, controlled))
+        best = env.mean_reward(benchmark.solve(truth.select(problem), problem)) if benchmark is not None and controlled else None
         c6 = time.perf_counter()
-        timing.update(learner=c2 - c1 + c4 - c3, oracle=c5 - c4, environment=c1 - c0 + c3 - c2 + c6 - c5)
+        result = env.execute(plan, controlled)
+        if benchmark is not None:
+            result = replace(result, per_round_regret=0.0 if best is None else best - result.mean_reward)
+        results.append(result)
+        c7 = time.perf_counter()
+        timing.update(learner=c2 - c1 + c4 - c3, oracle=c5 - c4, benchmark=c6 - c5, environment=c1 - c0 + c3 - c2 + c7 - c6)
     return results
 
 
@@ -179,7 +189,7 @@ class Results:
             ),
             timing=dict(
                 generation_ms_per_round=round(1e3 * self.timing["generation"] / episodes, 3),
-                **{f"{k}_ms_per_round_and_learner": round(1e3 * self.timing[k] / episodes / n_learners, 3) for k in ("environment", "learner", "oracle")},
+                **{f"{k}_ms_per_round_and_learner": round(1e3 * self.timing[k] / episodes / n_learners, 3) for k in ("environment", "learner", "oracle", "benchmark")},
                 total_s=round(sum(self.timing.values()), 2),
             ),
             exact=exact,
@@ -236,6 +246,7 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
         inst.save(instance_dir / f"seed{seed:03d}")
     k, oracle = inst.meta.n_classes, GreedyOracle()
     common = dict(timing=timing, delay=world.delay, emergency=channel, allow_in_flight=cfg.allow_in_flight)
+    common["benchmark"] = oracle if cfg.per_round_regret else None  # not the sampler of α, which records every call
     h, n_sampled = inst.meta.n_rounds, cfg.exact.alpha_rounds
     sampler = AlphaSample(oracle, MilpOracle(cfg.exact.time_limit_s), {int(x) for x in np.linspace(1, h, n_sampled + 2)[1:-1].round()} if n_sampled < h else set(range(1, h + 1)))
     # the exact solutions are not part of the time of the oracle
@@ -281,7 +292,7 @@ def run_experiment(cfg: OnlineConfig, seeds: Sequence[int], instance_dir: Path |
 
 
 def _cell(x) -> str:
-    return str(int(x)) if isinstance(x, (bool, np.bool_)) else f"{x:.9g}" if isinstance(x, float) else str(x)
+    return "" if x is None else str(int(x)) if isinstance(x, (bool, np.bool_)) else f"{x:.9g}" if isinstance(x, float) else str(x)
 
 
 def write_results(res: Results, folder: str | Path) -> dict:

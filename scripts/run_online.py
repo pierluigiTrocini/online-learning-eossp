@@ -33,10 +33,13 @@ def main() -> None:
     summary = write_results(res, out)
     plot_regret(res, out / "regret.png")
 
-    print(f"{'learner':<18}{'reward':>16}{'regret':>16}{'pseudo-regret':>18}")
+    print(f"{'learner':<18}{'reward':>16}{'regret':>16}{'pseudo-regret':>18}{'per-round regret':>20}")
     for name, s in summary["learners"].items():
-        cells = [f"{s[c]['mean']:.1f} ± {s[c]['stderr']:.1f}" if s[c]["stderr"] is not None else f"{s[c]['mean']:.1f}" for c in ("reward", "regret", "pseudo_regret")]
-        print(f"{name:<18}{cells[0]:>16}{cells[1]:>16}{cells[2]:>18}")
+        cells = [
+            "-" if s[c] is None else f"{s[c]['mean']:.1f} ± {s[c]['stderr']:.1f}" if s[c]["stderr"] is not None else f"{s[c]['mean']:.1f}"
+            for c in ("reward", "regret", "pseudo_regret", "per_round_regret")
+        ]
+        print(f"{name:<18}{cells[0]:>16}{cells[1]:>16}{cells[2]:>18}{cells[3]:>20}")
     ratio = summary["competition_ratio"]
     print(f"competition ratio: {ratio['instance']} (along π*: {ratio['along_reference']})")
     if ratio["warning"]:

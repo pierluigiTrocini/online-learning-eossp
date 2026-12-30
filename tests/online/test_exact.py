@@ -6,19 +6,17 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from problems import problem, random_problem, tilted
+from problems import problem, random_problem, short_rounds
 from pydantic import ValidationError
 
 from eosol.core.milp import MilpOracle
 from eosol.core.oracles import EnumerationOracle, GreedyOracle, dp_upper_bound, plan_value
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.plan import InfeasiblePlan, Plan, find_violations, validate_plan
-from eosol.core.tasks import make_round_tasks
 from eosol.core.theta import StationaryTheta, make_theta
 from eosol.online.clairvoyant import clairvoyant
 from eosol.online.config import OnlineConfig, load_online_config
 from eosol.online.env import OnlineEnv
-from eosol.online.instance import Instance, InstanceMeta, Targets
 from eosol.online.regret import EXACT_REFERENCE, alpha_regret
 from eosol.online.runner import run_experiment, run_seed
 from eosol.online.synthetic import generate_instance
@@ -162,7 +160,7 @@ def test_clairvoyant_equals_a_search_over_two_rounds():
     """Transitions between rounds, budgets per round and one success per target, by enumeration."""
     rng = np.random.default_rng(8)
     for k in range(25):
-        inst = two_rounds(rng)
+        inst = short_rounds(rng)
         cfg, seeds = small(), SeedManager(k)
         model = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(np.full(1, 0.8)))
         best = 0.0
@@ -189,17 +187,3 @@ def replay(inst, model, plans) -> float:
         except InfeasiblePlan:
             return -1.0
     return total
-
-
-def two_rounds(rng) -> Instance:
-    """One satellite, Π = 200 s, five tasks per round close to the boundary of the rounds."""
-    ref = problem([0], [0], [0], [0.0])
-    names, rounds = [f"t{i}" for i in range(4)], []
-    for t in (1, 2):
-        start = np.sort(rng.choice(20, 5, replace=False)) * 10 + 200 * (t - 1)
-        angle = rng.uniform(-45, 45, 5)
-        rounds.append(make_round_tasks(["s0"], names, np.zeros(5, dtype=int), rng.integers(4, size=5), start, np.full(5, 10.0), np.abs(angle), tilted(angle)))
-    return Instance(
-        InstanceMeta("two", "synthetic", 0, 2, 200.0, 1, 10.0, "local_flat"), ref.satellites, np.full((1, 2), 2.0),
-        np.full((1, 2), float(rng.choice([800.0, 1e5]))), Targets(tuple(names), np.zeros(4, dtype=int), rng.uniform(0.1, 1, 4), np.zeros(4), np.full(4, np.inf)), tuple(rounds),
-    ).validate()

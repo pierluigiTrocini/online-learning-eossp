@@ -53,6 +53,7 @@ class RoundResult:
     n_duplicates: int  # tasks on a target already in D*_t
     memory_use: float  # largest share of M^C used by a satellite
     energy_use: float  # largest share of E^C used by a satellite
+    per_round_regret: float | None = None  # Σ μ_p of x* minus Σ μ_p of the plan; filled by the runner
 
 
 def _share(used: float, budget: float) -> float:
@@ -116,6 +117,18 @@ class OnlineEnv:
             )
         return self._problem
 
+    def mean_reward(self, plan: Plan) -> float:
+        """Σ μ_p of ``plan`` on the current problem, with μ_p = 0 when the target is in D*_t (A21).
+
+        For the regret only: it reads θ and the outcomes not delivered yet.
+        """
+        prob = self._problem
+        if prob is None:
+            raise RuntimeError("mean_reward() before problem()")
+        p, idx = prob.tasks, np.array([prob.index[x] for x in plan.task_ids], dtype=int)
+        mu = self._outcomes.mean_reward(prob.priority[idx], p.off_nadir_deg[idx], prob.cell[idx], prob.t)
+        return float(mu[~self._served[p.target[idx]]].sum())
+
     def execute(self, plan: Plan, controlled: bool = True) -> RoundResult:
         """Execute the joint plan of the current round; an infeasible plan is an error."""
         prob = self._problem
@@ -124,7 +137,7 @@ class OnlineEnv:
         validate_plan(prob, plan)
         p, t = prob.tasks, prob.t
         idx = np.array([prob.index[x] for x in plan.task_ids], dtype=int)
-        mu = self._outcomes.mean_reward(prob.priority[idx], p.off_nadir_deg[idx], prob.cell[idx], t)
+        mean_reward = self.mean_reward(plan)
         repeated = self._served[p.target[idx]]
         reward, new = 0.0, []
         for n, dup in zip(idx.tolist(), repeated.tolist()):
@@ -146,7 +159,7 @@ class OnlineEnv:
                 self._last[j] = LastTask(float(p.start_s[path[-1]] + p.duration_s[path[-1]]), p.pointing[path[-1]])
         self._problem, self._executed = None, t
         return RoundResult(
-            t=t, controlled=controlled, reward=reward, mean_reward=float(mu[~repeated].sum()),
+            t=t, controlled=controlled, reward=reward, mean_reward=mean_reward,
             n_visible=len(np.unique(p.target)), n_tasks=len(idx), n_successes=len(new), n_duplicates=int(repeated.sum()),
             memory_use=float(max(u[0] for u in use)), energy_use=float(max(u[1] for u in use)),
         )

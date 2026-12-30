@@ -10,15 +10,17 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from problems import short_rounds
 
-from eosol.core.oracles import GreedyOracle
+from eosol.config.models import Emergency
+from eosol.core.oracles import EnumerationOracle, GreedyOracle
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.theta import StationaryTheta, draw_theta
-from eosol.online.config import OnlineConfig, load_online_config
+from eosol.online.config import Exact, OnlineConfig, load_online_config
 from eosol.online.learners import KnownTheta
 from eosol.online.plots import plot_regret
 from eosol.online.regret import COLUMNS, cumulative, regret_rows, summarize
-from eosol.online.runner import run_episode, run_experiment, run_seed, write_results
+from eosol.online.runner import make_learner, run_episode, run_experiment, run_seed, write_results
 from eosol.online.synthetic import generate_instance
 from eosol.seeding import SeedManager
 
@@ -71,11 +73,45 @@ def test_uncontrolled_rounds_are_excluded():
 
 
 def test_cumulative_and_standard_error():
-    rows = [dict(seed=s, learner="x", t=t, regret=float(s), pseudo_regret=0.0, reward=1.0, n_visible=1, n_tasks=1, n_successes=1,
+    rows = [dict(seed=s, learner="x", t=t, regret=float(s), pseudo_regret=0.0, per_round_regret=None, reward=1.0, n_visible=1, n_tasks=1, n_successes=1,
                  n_duplicates=0, memory_use=0.2, energy_use=0.1) for s in (1, 3) for t in (1, 2)]
     assert cumulative(rows, "x", "regret").tolist() == [[1.0, 2.0], [3.0, 6.0]]
     assert summarize(rows)["x"]["regret"] == dict(mean=4.0, stderr=2.0)
-    assert summarize(rows[:2])["x"]["regret"] == dict(mean=2.0, stderr=None)
+    assert summarize(rows[:2])["x"]["regret"] == dict(mean=2.0, stderr=None) and summarize(rows)["x"]["per_round_regret"] is None
+
+
+# --- regret per round --------------------------------------------------------------------
+
+DELAYED = dict(max_delay_rounds=3, emergency=Emergency(rounds=[4, 9], urgent_share=0.6))
+
+
+@pytest.mark.parametrize("allow_in_flight", [False, True])
+def test_the_reference_has_no_regret_per_round(allow_in_flight):
+    """Exactly 0 for π*, and 0 for everybody in the rounds of E."""
+    res = run_experiment(small(allow_in_flight=allow_in_flight, **DELAYED), [0, 1])
+    assert all(r["per_round_regret"] == 0.0 for r in res.rows if r["learner"] == "known_theta" or r["t"] in (4, 9))
+    learners = res.summary()["learners"]
+    assert learners["known_theta"]["per_round_regret"]["mean"] == 0 < learners["random"]["per_round_regret"]["mean"]
+
+
+def test_regret_per_round_is_not_negative_with_an_exact_oracle():
+    cfg, oracle, values = small(), EnumerationOracle(), {}
+    for seed in range(12):
+        seeds, inst = SeedManager(seed), short_rounds(np.random.default_rng(seed), n_rounds=8, n_targets=9, n_classes=3)
+        model = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(np.array([0.2, 0.5, 0.8])))
+        for name in cfg.learners:
+            out = run_episode(inst, model, make_learner(name, cfg, 3, seeds), oracle, delay=lambda x: 2, benchmark=oracle)
+            values.setdefault(name, []).extend(r.per_round_regret for r in out)
+    assert all(min(x) >= -1e-9 and max(x) > 0 for x in values.values())
+
+
+def test_regret_per_round_changes_nothing_else():
+    """Same plans, rewards and samples of α; the column is empty when it is off."""
+    kw = dict(DELAYED, exact=Exact(alpha_rounds=4))  # rounds 3, 5, 8 and 10: none in E
+    (on, info_on), (off, info_off) = (run_seed(small(per_round_regret=x, **kw), 0, Counter()) for x in (True, False))
+    assert info_on == info_off and len(info_on["alpha"]) == 4
+    assert all(r["per_round_regret"] is None for r in off)
+    assert [{**r, "per_round_regret": None} for r in on] == off
 
 
 @pytest.mark.parametrize("seeds, learners", [([0, 1], None), ([4], ["priority"])])

@@ -88,6 +88,7 @@ class OnlineConfig(_Strict):
     outcomes: Outcomes = Outcomes()
     max_delay_rounds: int = Field(default=0, ge=0, description="δ_max (A15). δ_p is uniform in 0..δ_max and depends only on the task.")
     allow_in_flight: bool = Field(default=False, description="True keeps the targets with an outcome in flight available: the variant that measures the cost of excluding them.")
+    per_round_regret: bool = Field(default=True, description="Solve every round again with the true μ_p, to compute the regret per round. It does not change plans or rewards.")
     nonstationarity: NonStationarity | None = Field(default=None, description="θ, priorities and E^C that change with the round; omitted = stationary.")
     emergency: Emergency | None = Field(default=None, description="Rounds whose plan is imposed; omitted = none.")
     exact: Exact = Exact()

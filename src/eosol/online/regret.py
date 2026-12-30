@@ -1,4 +1,8 @@
-"""Regret against π* on the same seed: (A18), (A20), (A21).
+"""Regret against π* on the same seed: (A18), (A20), (A21), and regret per round.
+
+Trajectory regret (A21): π* follows its own history, so it also pays for the targets that the
+learner served earlier. Regret per round: x*, the plan of the oracle for the true μ_p, on the same
+problem the learner has in front of it; it measures only the choice of the round.
 
 π* is defined with an exact oracle; here it uses the oracle of the experiment and it is myopic,
 so it is NOT an upper bound and the regret may be negative. Rounds of the emergency channel
@@ -20,7 +24,7 @@ EXACT_REFERENCE = "known_theta_exact"  # π* of (A19), with the exact oracle
 
 #: Columns of ``rounds.csv``.
 COLUMNS = (
-    "seed", "learner", "t", "controlled", "reward", "mean_reward", "regret", "pseudo_regret",
+    "seed", "learner", "t", "controlled", "reward", "mean_reward", "regret", "pseudo_regret", "per_round_regret",
     "n_visible", "n_tasks", "n_successes", "n_duplicates", "memory_use", "energy_use",
 )
 
@@ -68,7 +72,10 @@ def summarize(rows: Sequence[dict]) -> dict[str, dict]:
     for name in dict.fromkeys(r["learner"] for r in rows):
         mine = [r for r in rows if r["learner"] == name]
         stats = {}
-        for column in ("reward", "regret", "pseudo_regret"):
+        for column in ("reward", "regret", "pseudo_regret", "per_round_regret"):
+            if any(r[column] is None for r in mine):  # regret per round not computed
+                stats[column] = None
+                continue
             mean, err = mean_and_stderr(cumulative(rows, name, column)[:, -1])
             stats[column] = dict(mean=round(float(mean), 6), stderr=None if err is None else round(float(err), 6))
         per_round = {c: round(float(np.mean([r[c] for r in mine])), 4) for c in ("n_visible", "n_tasks", "n_successes", "n_duplicates")}
