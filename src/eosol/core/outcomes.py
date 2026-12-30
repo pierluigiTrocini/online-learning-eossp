@@ -5,6 +5,11 @@
 
 U_p and ξ_p depend only on the seed and on the task id (common random numbers): two learners,
 and the simulator, see the same realization. With q_acc = 0 a success is a clear sky.
+
+With a cloud correlation ρ > 0 the tasks of one class in one round share their weather: Z_p is
+drawn with θ̃_c,t ~ Beta(κ'θ, κ'(1 − θ)), κ' = 1/ρ − 1, in place of θ_c,t. Then E[Z] = θ and ρ is
+the correlation of two of those Z. Classes and rounds stay independent of each other. Means,
+regret and π* always use θ.
 """
 
 from __future__ import annotations
@@ -74,10 +79,22 @@ class OutcomeModel:
 
     def __init__(self, cfg: Outcomes, seeds: SeedManager, theta: ThetaProcess) -> None:
         self.quality, self.theta, self._seeds = QualityModel(cfg), theta, seeds
+        self._weather: dict[tuple[int, int], float] = {}  # (round, class) -> θ̃
+
+    def _clear_probability(self, cell: int, t: int) -> float:
+        """θ_c,t, or θ̃_c,t with correlated clouds: a function of seed, class and round only."""
+        theta, rho = float(self.theta.theta(t)[cell]), self.quality.cfg.cloud_correlation
+        if rho == 0 or theta in (0.0, 1.0):  # with θ = 0 or 1 there is nothing to correlate
+            return theta
+        key = int(t), int(cell)
+        if key not in self._weather:
+            k = 1.0 / rho - 1.0
+            self._weather[key] = float(betaincinv(k * theta, k * (1.0 - theta), self._seeds.uniform_for("cloud_field", f"c{key[1]}|{key[0]}")))
+        return self._weather[key]
 
     def realize(self, task_id: str, cell: int, off_nadir_deg: float, t: int) -> Outcome:
         """Outcome of a task executed in round ``t``. ``task_id`` must be a built-in ``str``."""
-        z = int(self._seeds.uniform_for("clouds", task_id) < self.theta.theta(t)[cell])
+        z = int(self._seeds.uniform_for("clouds", task_id) < self._clear_probability(cell, t))
         q = float(self.quality.degradation(off_nadir_deg)) * self.quality.noise(self._seeds.uniform_for("noise", task_id))
         return Outcome(z, q, int(z and q >= self.quality.cfg.q_acc))
 

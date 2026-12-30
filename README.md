@@ -141,6 +141,8 @@ A target photographed in a round is not available again until its feedback arriv
 
 `learners` lists what runs, with a unique `label`: `ucb` and `thompson` have a sliding `window` in rounds (`null` = none) and `ucb` also has `xi`, the width of its bonus; `priority`, `priority_quality` and `random` are references. The values in the files are provisional. `oracle` is common to all of them: `{kind: greedy}`, or `{kind: milp, time_limit_s: 60}` for optimal plans, much slower. The three `configs/online/bench_*.yaml` are the test bench: constant θ, θ with sudden changes and θ that drifts, all with delayed feedback.
 
+`outcomes: {cloud_correlation: 0.1}` makes the clouds of the tasks of one class in one round correlated; the default 0 keeps them independent. The clear-sky probabilities do not change.
+
 The optional section `exact` compares the greedy oracle with the integer model (8)–(13), solved by HiGHS: `alpha_rounds` solves some rounds per seed to estimate α, and `reference` also runs π* with the exact oracle, which gives the α-regret on small instances. `clairvoyant` computes the bound V*_H of an oracle that knows every outcome in advance. `configs/online/synthetic_tiny.yaml` enables all of them.
 
 ### Instances from the simulator

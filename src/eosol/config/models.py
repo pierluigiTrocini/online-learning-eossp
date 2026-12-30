@@ -198,6 +198,7 @@ class Outcomes(_Strict):
     kappa: float = Field(default=50.0, gt=0, description="κ: ξ ~ Beta(κν, κ(1−ν)).")
     noise: Literal["beta", "constant"] = Field(default="beta", description="'constant': ξ = ν (control case).")
     q_acc: float = Field(default=0.0, ge=0, lt=1, description="q_acc (A27): minimum quality of a success; 0 = clear sky is enough.")
+    cloud_correlation: float = Field(default=0.0, ge=0, lt=1, description="ρ: correlation of Z between the tasks of one class in one round; 0 = independent clouds.")
     quality_known: bool = Field(default=True, description="False hides q(·), ν and w_p from the learners.")
     prior_alpha: float | list[float] = Field(default=1.0, description="α_c (A13), common or one per class.")
     prior_beta: float | list[float] = Field(default=1.0, description="β_c (A13), common or one per class.")

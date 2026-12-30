@@ -30,6 +30,7 @@ STREAMS: tuple[str, ...] = (
     "instance",
     "theta",
     "delays",
+    "cloud_field",
 )
 
 

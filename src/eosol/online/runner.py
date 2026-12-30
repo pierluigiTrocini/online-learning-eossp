@@ -50,6 +50,8 @@ def notes(cfg: OnlineConfig, alpha_known: bool) -> list[str]:
     ]
     if kind == "greedy" and not alpha_known:
         out.append("The approximation ratio α of the greedy oracle has not been estimated: these values are not an α-regret (A24).")
+    if cfg.outcomes.cloud_correlation:
+        out.append(f"Clouds are correlated within a class and a round (ρ = {cfg.outcomes.cloud_correlation:g}). Regret and π* use θ, not the weather of the round, which nobody knows in advance.")
     fixed = [x.label for x in cfg.learners if x.kind in ("ucb", "thompson") and x.window is None]
     if fixed and cfg.nonstationarity is not None and cfg.nonstationarity.theta != "stationary":
         out.append(f"θ changes during the episode, but these learners have no window and assume it constant: {', '.join(fixed)}.")
