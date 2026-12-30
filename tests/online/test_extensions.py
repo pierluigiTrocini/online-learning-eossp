@@ -7,9 +7,11 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
+from eosol.core.emergency import EmergencyChannel
 from eosol.core.oracles import GreedyOracle
 from eosol.core.outcomes import OutcomeModel
-from eosol.core.theta import make_theta
+from eosol.core.tasks import target_of
+from eosol.core.theta import StationaryTheta, make_theta
 from eosol.online.config import OnlineConfig, load_online_config
 from eosol.online.env import TaskDelay
 from eosol.online.instance import Instance, same_instance, with_changes
@@ -94,3 +96,51 @@ def test_changes_must_fit_the_experiment():
         small(nonstationarity={"theta": "piecewise", "n_changes": 12})
     with pytest.raises(ValidationError):
         small(nonstationarity={"priority_events": [{"t": 2, "cells": [8], "factor": 2.0}]})
+
+
+# --- D3: emergency channel ---------------------------------------------------------------
+
+
+def test_emergency_rounds_do_not_count_in_the_regret():
+    rows, info = run_seed(small(emergency={"rounds": [3, 7], "urgent_share": 0.6}), 0, Counter())
+    assert info["emergency_rounds"] == [3, 7]
+    out = [r for r in rows if r["t"] in (3, 7)]
+    assert not any(r["controlled"] for r in out) and all(r["regret"] == r["pseudo_regret"] == 0.0 for r in out)
+    assert sum(r["n_tasks"] for r in out) > 0
+    assert all(r["controlled"] for r in rows if r["t"] not in (3, 7))
+
+
+def test_emergency_feedback_serves_the_target_but_does_not_reach_the_learner():
+    cfg, seeds = small(emergency={"rounds": [2], "urgent_share": 1.0}), SeedManager(0)
+    inst = generate_instance(cfg.instance, seeds)
+    model = OutcomeModel(cfg.outcomes, seeds, StationaryTheta(np.ones(8)))  # always clear
+    asked, told, offered = [], [], {}
+
+    class Spy(KnownTheta):
+        def select(self, problem):
+            asked.append(problem.t)
+            offered[problem.t] = {target_of(x) for x in problem.tasks.task_id.tolist()}
+            return super().select(problem)
+
+        def update(self, feedback):
+            told.extend(feedback)
+
+    channel, plans = EmergencyChannel(cfg.emergency, seeds, 12), []
+    imposed = channel.plan
+    channel.plan = lambda problem: plans.append(imposed(problem)) or plans[-1]
+    run_episode(inst, model, Spy(model), GreedyOracle(), emergency=channel)
+    served = {target_of(x) for x in plans[0][0].task_ids}
+    assert served and 2 not in asked and len(asked) == 11
+    assert told and all(f.round != 2 for f in told)
+    assert not any(served & x for t, x in offered.items() if t > 2)
+
+
+def test_every_extension_together_is_reproducible():
+    cfg = small(max_delay_rounds=2, nonstationarity={**PIECEWISE, **KNOWN}, emergency={"probability": 0.2})
+    assert run_experiment(cfg, [0, 1]).rows == run_experiment(cfg, [0, 1]).rows
+
+
+def test_full_configuration_is_valid():
+    cfg = load_online_config(Path(__file__).parents[2] / "configs" / "online" / "synthetic_full.yaml")
+    assert cfg.max_delay_rounds == 3 and cfg.nonstationarity.theta == "piecewise" and cfg.emergency is not None
+    assert (cfg.instance, cfg.outcomes) == (BASE.instance, BASE.outcomes)

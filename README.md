@@ -128,6 +128,8 @@ uv run python scripts/run_online.py --config configs/online/synthetic_small.yaml
 
 The folder `outputs/online/<name>-<date and time>/` holds `rounds.csv` (one row per seed, learner and round), `seeds.json`, `summary.json`, `regret.png`, the resolved `config.yaml` and `meta.json` (versions and git commit). The reference π* knows θ but is myopic and uses the same greedy oracle as the learners, so it is not an upper bound and the regret may be negative.
 
+`configs/online/synthetic_full.yaml` adds delayed feedback, a θ that changes three times, a priority event, a loss of the energy budget and emergency rounds.
+
 ## Third-party components
 
 BSK-RL (MIT), Basilisk (ISC), Natural Earth coastlines (public domain) and uPlot (MIT). Details are in [NOTICE](NOTICE).

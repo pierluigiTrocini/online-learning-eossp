@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from eosol.core.emergency import EmergencyChannel
 from eosol.core.oracles import GreedyOracle, Oracle
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.theta import VaryingTheta, make_theta, prior_parameters
@@ -56,7 +57,7 @@ def make_learner(name: str, cfg: OnlineConfig, n_classes: int, seeds: SeedManage
 
 def run_episode(
     instance: Instance, outcomes: OutcomeModel, learner: Learner, oracle: Oracle, timing: Counter | None = None,
-    delay: Callable[[str], int] | None = None,
+    delay: Callable[[str], int] | None = None, emergency: EmergencyChannel | None = None,
 ) -> list[RoundResult]:
     """One episode of ``learner``: the protocol of §6.1, one result per round.
 
@@ -67,6 +68,7 @@ def run_episode(
         oracle: Oracle common to every learner.
         timing: Counter of the time [s] spent by learner, oracle and environment.
         delay: δ_p of a task, in rounds; none = 0.
+        emergency: Channel that imposes the plan of the rounds in E. The learner is not asked.
     """
     env, results, timing = OnlineEnv(instance, outcomes, delay), [], Counter() if timing is None else timing
     for t in range(1, instance.meta.n_rounds + 1):
@@ -77,11 +79,12 @@ def run_episode(
         c2 = time.perf_counter()
         problem = env.problem(t)
         c3 = time.perf_counter()
-        scores = learner.select(problem)
+        controlled = emergency is None or emergency.controls(t)
+        scores = learner.select(problem) if controlled else None
         c4 = time.perf_counter()
-        plan = oracle.solve(scores, problem)
+        plan = oracle.solve(scores, problem) if controlled else emergency.plan(problem)[0]
         c5 = time.perf_counter()
-        results.append(env.execute(plan))
+        results.append(env.execute(plan, controlled))
         c6 = time.perf_counter()
         timing.update(learner=c2 - c1 + c4 - c3, oracle=c5 - c4, environment=c1 - c0 + c3 - c2 + c6 - c5)
     return results
@@ -128,7 +131,8 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
     k = inst.meta.n_classes
     theta = make_theta(cfg.outcomes, cfg.nonstationarity, seeds, k, inst.meta.n_rounds)
     model, oracle = OutcomeModel(cfg.outcomes, seeds, theta), GreedyOracle()
-    common = dict(timing=timing, delay=TaskDelay(seeds, cfg.max_delay_rounds))
+    channel = EmergencyChannel(cfg.emergency, seeds, inst.meta.n_rounds) if cfg.emergency is not None else None
+    common = dict(timing=timing, delay=TaskDelay(seeds, cfg.max_delay_rounds), emergency=channel)
     reference = run_episode(inst, model, KnownTheta(model), oracle, **common)
     rows = regret_rows(seed, REFERENCE, reference, reference)
     for name in cfg.learners:
@@ -140,6 +144,8 @@ def run_seed(cfg: OnlineConfig, seed: int, timing: Counter, instance_dir: Path |
         seed=seed, theta=[round(float(x), 6) for x in theta.theta(1)], n_targets=len(inst.targets), n_tasks=sum(len(p) for p in inst.rounds),
         competition_ratio=round(ratio, 4), competition_along_reference=round(float(np.mean([r.n_visible for r in reference]) / capacity), 4),
     )
+    if channel is not None:
+        info["emergency_rounds"] = sorted(channel.rounds)
     if isinstance(theta, VaryingTheta):  # ``theta`` is θ_1; the path is a function of config and seed
         info["theta_variation"] = round(theta.variation, 6)
         info["theta_changes"] = [t + 2 for t in np.flatnonzero(np.abs(np.diff(theta.path, axis=0)).max(axis=1)).tolist()] if cfg.nonstationarity.theta == "piecewise" else None

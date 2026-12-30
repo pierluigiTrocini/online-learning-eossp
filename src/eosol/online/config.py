@@ -8,7 +8,7 @@ from typing import Literal
 import yaml
 from pydantic import Field, model_validator
 
-from eosol.config.models import NonStationarity, Outcomes, Satellite, _Strict
+from eosol.config.models import Emergency, NonStationarity, Outcomes, Satellite, _Strict
 
 
 class SyntheticInstance(_Strict):
@@ -64,8 +64,12 @@ class OnlineConfig(_Strict):
 
     nonstationarity: NonStationarity | None = Field(default=None, description="θ, priorities and E^C that change with the round; omitted = stationary.")
 
+    emergency: Emergency | None = Field(default=None, description="Rounds whose plan is imposed; omitted = none.")
+
     @model_validator(mode="after")
     def _check_changes(self) -> OnlineConfig:
+        if self.emergency is not None:
+            self.emergency.check(self.instance.n_rounds)
         if self.nonstationarity is not None:
             self.nonstationarity.check(self.instance.n_rounds, self.instance.n_classes)
         return self
