@@ -85,3 +85,62 @@ class RandomScores(_Memoryless):
 
     def select(self, problem: RoundProblem) -> np.ndarray:
         return 1.0 - self._rng.uniform(size=len(problem))
+
+
+class ClassStatistics:
+    """Sufficient statistics of the stationary case: n_c observed outcomes, S_c clear skies.
+
+    Every observed Z counts, duplicates included (§5.5); a task that was not executed does not.
+    """
+
+    def __init__(self, n_classes: int) -> None:
+        self.n = np.zeros(n_classes)
+        self.s = np.zeros(n_classes)
+
+    def update(self, feedback: Sequence[Feedback]) -> None:
+        for f in feedback:
+            if f.clear_sky is not None:
+                self.n[f.cell] += 1
+                self.s[f.cell] += f.clear_sky
+
+
+class ThompsonSampling:
+    """w_p·θ̃_c with θ̃_c ~ Beta(α_c + S_c, β_c + n_c − S_c) (A14), one draw per class and round.
+
+    It only exercises the pipeline: the algorithms of the thesis are chosen elsewhere.
+    """
+
+    name = "thompson"
+
+    def __init__(self, alpha: np.ndarray, beta: np.ndarray, rng: np.random.Generator) -> None:
+        self.alpha, self.beta, self._rng = np.asarray(alpha, dtype=float), np.asarray(beta, dtype=float), rng
+        self.stats = ClassStatistics(len(self.alpha))
+
+    def update(self, feedback: Sequence[Feedback]) -> None:
+        self.stats.update(feedback)
+
+    def select(self, problem: RoundProblem) -> np.ndarray:
+        theta = self._rng.beta(self.alpha + self.stats.s, self.beta + self.stats.n - self.stats.s)
+        return known_weight(problem) * theta[problem.cell]
+
+
+class UCB:
+    """w_p·min(1, S_c/n_c + √(1.5·ln t / n_c)); the index of a class never observed is 1.
+
+    It only exercises the pipeline. The constant 1.5 is a common value, not a choice of the thesis.
+    """
+
+    name = "ucb"
+
+    def __init__(self, n_classes: int) -> None:
+        self.stats = ClassStatistics(n_classes)
+
+    def update(self, feedback: Sequence[Feedback]) -> None:
+        self.stats.update(feedback)
+
+    def index(self, t: int) -> np.ndarray:
+        n = np.maximum(self.stats.n, 1.0)
+        return np.where(self.stats.n > 0, np.minimum(1.0, self.stats.s / n + np.sqrt(1.5 * np.log(t) / n)), 1.0)
+
+    def select(self, problem: RoundProblem) -> np.ndarray:
+        return known_weight(problem) * self.index(problem.t)[problem.cell]
