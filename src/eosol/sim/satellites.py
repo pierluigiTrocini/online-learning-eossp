@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+import numpy as np
 from bsk_rl import act, obs, sats
 from bsk_rl.sim import dyn, fsw
 
@@ -20,10 +21,15 @@ CHARGE_DURATION_S = 60.0
 DOWNLINK_DURATION_S = 60.0
 
 
-def make_satellite_class(n_ahead_image: int) -> type[sats.ImagingSatellite]:
+def make_satellite_class(n_ahead_image: int, timed: bool = False) -> type[sats.ImagingSatellite]:
     """Agile imaging satellite with ground-station downlink, battery and eclipse.
 
     The class is built per scenario because ``n_ahead_image`` fixes the action space.
+
+    Args:
+        n_ahead_image: Number of upcoming targets of the Image action.
+        timed: Actions carry a time, as joint plans need: duration for Charge and Downlink,
+            offset of the acquisition for Image (whose target is given by object).
     """
 
     class EOSatellite(sats.ImagingSatellite):
@@ -44,12 +50,24 @@ def make_satellite_class(n_ahead_image: int) -> type[sats.ImagingSatellite]:
             obs.Time(),
         ]
         action_spec: ClassVar[list] = [
-            act.Charge(duration=CHARGE_DURATION_S),
-            act.Downlink(duration=DOWNLINK_DURATION_S),
-            act.Image(n_ahead_image=n_ahead_image),
+            act.Charge(duration=None if timed else CHARGE_DURATION_S, hybrid=timed),
+            act.Downlink(duration=None if timed else DOWNLINK_DURATION_S, hybrid=timed),
+            act.Image(n_ahead_image=n_ahead_image, hybrid=timed),
         ]
 
+        def set_action(self, action) -> None:
+            """BSK-RL ignores a second Image command in a row on the same target; a timed one
+            is a new observation, so the previous action is forgotten."""
+            if timed:
+                self.action_builder.prev_action_key = None
+            super().set_action(action)
+
     return EOSatellite
+
+
+def image_tolerance_s(observation_s: float) -> tuple[float, float]:
+    """Time accepted by the instrument before and after t_p; the image always ends within d_p."""
+    return 0.5, float(np.clip(observation_s - 3.0, 1.0, 5.0))
 
 
 def opportunity_object_id(opportunity: dict) -> str:

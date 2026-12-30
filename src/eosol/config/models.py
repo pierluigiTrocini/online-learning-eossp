@@ -233,6 +233,7 @@ class ScenarioConfig(_Strict):
     arrivals: Arrivals = Arrivals()
     discretization: Discretization
     illumination: Illumination = Illumination()
+    outcomes: Outcomes = Outcomes()
     simulation: Simulation = Simulation()
     features: Features = Features()
     viz: Viz = Viz()
@@ -243,6 +244,11 @@ class ScenarioConfig(_Strict):
             raise ValueError("features.cells (task catalogue per round) needs features.round_env")
         if self.features.cells and (self.discretization.delta_s < 1 or not self.discretization.delta_s.is_integer()):
             raise ValueError("discretization.delta_s must be a whole number of seconds (task ids use it)")
+        # each requirement builds on the previous ones
+        needs = dict(joint_plan="cells", ground_reward="joint_plan", emergency="joint_plan", nonstationarity="ground_reward")
+        for flag, other in needs.items():
+            if getattr(self.features, flag) and not getattr(self.features, other):
+                raise ValueError(f"features.{flag} needs features.{other}")
         return self
 
     @model_validator(mode="after")

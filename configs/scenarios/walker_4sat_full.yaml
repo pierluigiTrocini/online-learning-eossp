@@ -1,0 +1,45 @@
+# Generic scenario with every feature on: same orbits as walker_4sat (Walker-delta 97.4°:4/2/1 at 500 km), neutral
+# parameters, and an energy budget tight enough to make (13) active. It keeps the framework independent of SkySat.
+schema_version: 1
+name: walker_4sat_full
+seed: 0
+horizon:
+  n_rounds: 6
+constellation:
+  type: walker_delta
+  n_planes: 2
+  sats_per_plane: 2
+  altitude_km: 500
+  inclination_deg: 97.4
+  phasing: 1
+satellite:
+  observation_s: 10
+  memory_budget: 10        # M^C [images]
+  memory_rate: 0.1
+  energy_budget: 3.5e+3    # E^C [J]: about 8 images with their slews, so (13) is active before (12)
+  imaging_power_w: 30
+  slew_power_w: 30
+  max_off_nadir_deg: 45
+  # (A2), fitted on BSK-RL with scripts/calibrate_slew.py; provisional margin
+  slew: {omega_max_deg_s: 3.6, alpha_max_deg_s2: 10.0, settle_s: 53, margin_s: 17}
+ground:
+  min_elev_deg: 10
+  stations:
+    - {name: gs_a, lat_deg: 40.0, lon_deg: 15.0}
+    - {name: gs_b, lat_deg: -30.0, lon_deg: 120.0}
+cells:
+  gamma_deg: 30            # K = 72
+  targets_per_cell: 15
+arrivals:
+  initial_fraction: 0.6
+discretization:
+  delta_s: 10
+features:
+  round_env: true
+  cells: true
+  joint_plan: true
+  ground_reward: false
+  nonstationarity: false
+  emergency: false
+viz:
+  vizard: false

@@ -36,7 +36,9 @@ def rounded(x: float, nd: int = 6) -> float:
 _r = rounded
 
 
-def _action_name(a: int) -> str:
+def _action_name(a: int | tuple) -> str:
+    if isinstance(a, tuple):  # timed action of a joint plan
+        return _action_name(a[0]) if isinstance(a[0], int) else "image"
     if a == 0:
         return "charge"
     if a == ACTION_DOWNLINK:
@@ -138,11 +140,13 @@ class EpisodeRecorder:
         a = self.open_image.pop(name)
         self.sink.emit("outcomes", dict(sat=name, action="image", target_id=a["target_id"], t_start=a["t0"], t_end=_r(t_end, 3), result=result, reason=reason))
 
-    def action(self, name: str, a: int, t0: float) -> None:
+    def action(self, name: str, a: int | tuple, t0: float) -> None:
         """Action ``a`` given to satellite ``name`` at ``t0`` (before the simulator step)."""
         sat = self.sats[name]
         row = dict(t=_r(t0, 3), sat=name, action=_action_name(a), target_id=None)
-        if a >= ACTION_IMAGE_OFFSET:
+        if isinstance(a, tuple):
+            row["target_id"] = None if isinstance(a[0], int) else a[0].name
+        elif a >= ACTION_IMAGE_OFFSET:
             opps = sat.find_next_opportunities(n=a - ACTION_IMAGE_OFFSET + 1, types="target")
             row["target_id"] = opps[-1]["object"].name if opps else None
         if name in self.open_image:  # the previous Image ended without acquiring its target
@@ -151,13 +155,15 @@ class EpisodeRecorder:
             self.open_image[name] = dict(t0=_r(t0, 3), target_id=row["target_id"])
         self.sink.emit("actions", row)
 
-    def acquisitions(self, name: str, t1: float) -> None:
-        sat = self.sats[name]
+    def acquisitions(self, name: str, t1: float) -> list[str]:
+        """Log the images stored in the last step and return their targets."""
+        sat, found = self.sats[name], []
         new = getattr(sat.data_store, "new_data", None)
         for tgt in sorted(getattr(new, "imaged", set()) or set(), key=lambda x: x.name):
             spec = self.built.target_by_id[tgt.name]
             dup = tgt.name in self._acquired
             self._acquired.add(tgt.name)
+            found.append(tgt.name)
             self.n_acq += 1
             self.n_dup += int(dup)
             self.sink.emit(
@@ -169,6 +175,7 @@ class EpisodeRecorder:
             )
             if name in self.open_image and self.open_image[name]["target_id"] == tgt.name:
                 self.outcome(name, t1, "done", None)
+        return found
 
     def downlink(self, name: str, t0: float, t1: float, bits: float, station: str | None) -> None:
         self.downlinked_bits += bits
@@ -208,7 +215,8 @@ class StepLoop:
         self.env = built.env
         self.on_step = on_step
         self.finished = self.stopped = False
-        self._last_action: dict[str, int] = {}
+        self.on_acquisition: Callable[[str, str, float], None] | None = None  # (satellite, target, time)
+        self._last_action: dict[str, Any] = {}
 
     @property
     def sim_time(self) -> float:
@@ -248,13 +256,15 @@ class StepLoop:
         t0 = self.sim_time
         # read by BSK-RL at every run: the step never goes past t_end (rounded up to a tick)
         env.simulator.max_step_duration = min(self.cfg.simulation.state_dt_s, t_end - t0)
-        actions: dict[str, int] = {}
+        actions: dict[str, Any] = {}
         storage_before = {n: float(sats[n].dynamics.storage_level) for n in env.agents}
         station_before = {n: ground_station_visible(sats[n], t0) for n in env.agents}
         for name in env.agents:
             if sats[name].requires_retasking:
                 a = policy.act(sats[name], t0)
-                actions[name] = self._last_action[name] = a
+                if a is None:  # keep the current pointing
+                    continue
+                actions[name], self._last_action[name] = a, a[0] if isinstance(a, tuple) else a
                 rec.action(name, a, t0)
         _, _, terminated, truncated, _ = env.step(actions)
         rec.n_steps += 1
@@ -263,7 +273,9 @@ class StepLoop:
         for name, sat in sats.items():
             if name not in storage_before:
                 continue
-            rec.acquisitions(name, t1)
+            for target_id in rec.acquisitions(name, t1):
+                if self.on_acquisition is not None:
+                    self.on_acquisition(name, target_id, t1)
             drop = storage_before[name] - float(sat.dynamics.storage_level)
             if drop > 0 and self._last_action.get(name) == ACTION_DOWNLINK:
                 rec.downlink(name, t0, t1, drop, station_before[name])

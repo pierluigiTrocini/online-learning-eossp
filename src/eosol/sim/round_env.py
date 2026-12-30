@@ -10,7 +10,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from eosol.core.outcomes import Feedback
+from eosol.core.plan import Plan, plan_consumption, validate_plan
 from eosol.policies.demo import DemoPolicy
+from eosol.sim.executor import PlanExecutor
+from eosol.sim.problem import ProblemBuilder
 from eosol.sim.recorder import StepLoop, rounded
 from eosol.sim.tasks import Task, TaskCatalog
 
@@ -18,23 +22,38 @@ from eosol.sim.tasks import Task, TaskCatalog
 class RoundEnv:
     """Single-agent environment whose step is one round.
 
-    Until joint plans exist (R3) the action of a round is a demonstration policy, asked for
-    an action whenever a satellite needs one. The round boundary does not interrupt tasks in
-    progress: a task belongs to the round in which it starts.
+    With ``features.joint_plan`` (R3) the action is a :class:`~eosol.core.plan.Plan` for the
+    whole constellation; without it, a demonstration policy that is asked for an action
+    whenever a satellite needs one. The round boundary does not interrupt tasks in progress:
+    a task belongs to the round in which it starts.
 
     Args:
         loop: Inner loop on an environment that has already been reset.
         n_rounds: T, number of rounds of the episode.
         catalog: Task catalogue (R2, ``features.cells``), or ``None``.
+        joint_plan: Accept joint plans (R3); needs the catalogue.
     """
 
-    def __init__(self, loop: StepLoop, n_rounds: int, catalog: TaskCatalog | None = None) -> None:
+    def __init__(self, loop: StepLoop, n_rounds: int, catalog: TaskCatalog | None = None, joint_plan: bool = False) -> None:
         self.loop, self.n_rounds = loop, n_rounds
         self.period_s = loop.built.round_period_s
         self.t = 0  # last completed (or interrupted) round
         self._over = True
         self.catalog = catalog
         self._tasks: list[Task] = []  # tasks of the next round
+        self._problem = None  # RoundProblem of the next round (R3)
+        self.executor: PlanExecutor | None = None
+        self.n_planned = self.n_executed = 0
+        if joint_plan:
+            self.problems = ProblemBuilder(loop.cfg, loop.built)
+            targets = {t.name: t for t in loop.env.scenario.targets}
+            self.executor = PlanExecutor(loop.cfg.satellite, targets, self._task_done)
+            loop.on_acquisition = self.executor.acquired
+
+    def _task_done(self, task) -> None:
+        """A planned task has been executed or lost."""
+        self.n_executed += task.t_image is not None
+        self.loop.rec.sink.emit("plans", task.row())
 
     def _resources(self) -> dict[str, dict[str, float]]:
         return {
@@ -49,7 +68,10 @@ class RoundEnv:
         """
         t = self.t + 1
         self._tasks = [] if self.catalog is None or self._over else self.catalog.tasks_of_round(t)
-        return dict(t=t, t0=(t - 1) * self.period_s, t1=t * self.period_s, satellites=self._resources(), tasks=self._tasks)
+        obs = dict(t=t, t0=(t - 1) * self.period_s, t1=t * self.period_s, satellites=self._resources(), tasks=self._tasks)
+        if self.executor is not None:
+            obs["problem"] = self._problem = None if self._over else self.problems.build(t, self._tasks)
+        return obs
 
     def reset(self) -> tuple[dict[str, Any], dict[str, Any]]:
         """Log the initial state and return ``(obs, info)`` of round 1. Call it once."""
@@ -59,8 +81,26 @@ class RoundEnv:
         self._over = self.loop.stopped
         return self._obs(), dict(t=0, stopped=self.loop.stopped)
 
-    def step(self, action_round: DemoPolicy) -> tuple[dict[str, Any], list[dict[str, Any]], bool, bool, dict[str, Any]]:
+    def _load(self, plan: Plan, t1: float) -> dict[str, Any]:
+        """Validate the plan and hand it to the executor. Returns the planned consumption."""
+        prob = self._problem
+        validate_plan(prob, plan)
+        n = self.executor.load(prob, plan, self.problems.target_ids, t1)
+        self.problems.commit(prob, plan)
+        self.n_planned += n
+        used = [plan_consumption(prob, j, [prob.index[x] for x in path]) for j, path in enumerate(plan.paths)]
+        return dict(n_planned=n, planned=[
+            dict(sat=s.name, memory=rounded(m), energy_j=rounded(e, 3), energy_budget_j=rounded(b, 3))
+            for s, (m, e), b in zip(prob.satellites, used, prob.energy_budget)
+        ])
+
+    def step(self, action_round: DemoPolicy | Plan) -> tuple[dict[str, Any], list[Feedback], bool, bool, dict[str, Any]]:
         """Run the next round.
+
+        Args:
+            action_round: The joint plan of the round (an infeasible one raises
+                :class:`~eosol.core.plan.InfeasiblePlan` before anything moves), or a demo
+                policy when joint plans are off.
 
         Returns:
             ``(obs, feedback, terminated, truncated, info)``: observation of the following
@@ -73,6 +113,9 @@ class RoundEnv:
         loop, rec = self.loop, self.loop.rec
         t = self.t + 1
         t1 = t * self.period_s
+        planned: dict[str, Any] = {}
+        if self.executor is not None:
+            planned, action_round = self._load(action_round, t1), self.executor
         for p in self._tasks:
             rec.sink.emit("tasks", p.row())
         t_start, n_acq, before = loop.sim_time, rec.n_acq, self._resources()
@@ -89,10 +132,13 @@ class RoundEnv:
                          storage_start=before[n]["storage"], storage_end=after[n]["storage"])
                     for n in rec.sats
                 ],
+                **planned,
             ),
         )
         self.t = t
         terminated = loop.satellite_lost
         truncated = t >= self.n_rounds or loop.stopped
         self._over = terminated or truncated
+        if self._over and self.executor is not None:
+            self.executor.finish({n for n, s in rec.sats.items() if not s.is_alive()})
         return self._obs(), [], terminated, truncated, dict(t=t, complete=complete, stopped=loop.stopped)

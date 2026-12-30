@@ -2,7 +2,8 @@
 
 With ``features.round_env`` off the episode is one uninterrupted run; with the flag on it
 advances one round at a time through :class:`~eosol.sim.round_env.RoundEnv` (R1);
-``features.cells`` adds the task catalogue of each round (R2).
+``features.cells`` adds the task catalogue of each round (R2). With ``features.joint_plan``
+the policy returns one plan per round for the whole constellation (R3).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Any, Callable
 from eosol.config.models import ScenarioConfig
 from eosol.logging.events import EventSink
 from eosol.policies.demo import make_policy
+from eosol.policies.plans import make_plan_policy
 from eosol.seeding import SeedManager
 from eosol.sim.builder import build_env
 from eosol.sim.recorder import EpisodeRecorder, EpisodeStopped, StepLoop
@@ -46,7 +48,9 @@ def run_episode(
     t_wall0 = time.perf_counter()
     seeds = SeedManager(cfg.seed, seed_overrides)
     built = build_env(cfg, seeds, vizard_dir=vizard_dir)
-    policy = make_policy(policy_name, seeds.generator("policy"), cfg.satellite.n_ahead_image)
+    joint = cfg.features.joint_plan
+    rng = seeds.generator("policy")
+    policy = make_plan_policy(policy_name, rng) if joint else make_policy(policy_name, rng, cfg.satellite.n_ahead_image)
     recorder = EpisodeRecorder(cfg, built, sink)
     recorder.start(seeds, policy_name)
     built.env.reset(seed=seeds.bsk_seed)
@@ -55,17 +59,21 @@ def run_episode(
 
     loop = StepLoop(cfg, built, recorder, on_step)
     if cfg.features.round_env:
-        env = RoundEnv(loop, cfg.horizon.n_rounds, catalog)
-        _, info = env.reset()
+        env = RoundEnv(loop, cfg.horizon.n_rounds, catalog, joint_plan=joint)
+        obs, info = env.reset()
         over = info["stopped"]
         while not over:
-            _, _, terminated, truncated, _ = env.step(policy)
+            obs, feedback, terminated, truncated, _ = env.step(policy.plan(obs["problem"]) if joint else policy)
+            if joint:
+                policy.update(feedback)
             over = terminated or truncated
     else:
         loop.begin()
         loop.advance(policy, built.time_limit_s)
 
     summary = recorder.finish(loop.sim_time, loop.stopped)
+    if joint:
+        summary.update(n_planned=env.n_planned, n_executed=env.n_executed)
     t_wall_end = time.perf_counter()
     summary["timing"] = dict(
         build_and_reset_s=round(t_wall_reset - t_wall0, 3),

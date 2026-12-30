@@ -6,7 +6,7 @@ import pytest
 
 from eosol.config import load_config
 from eosol.logging.episode_log import LogSink, read_log
-from eosol.logging.events import MemorySink
+from eosol.logging.events import LOG_SCHEMA_VERSION, MemorySink
 from eosol.sim.episode import run_episode
 
 SCEN = Path(__file__).parents[1] / "configs" / "scenarios"
@@ -64,7 +64,7 @@ def test_master_seed_changes_targets():
 def test_log_readable_and_sane(greedy_log):
     log = read_log(greedy_log)
     cfg = _cfg()
-    assert log["meta"]["log_schema_version"] == 3
+    assert log["meta"]["log_schema_version"] == LOG_SCHEMA_VERSION
     assert log["meta"]["versions"]["bsk_rl"] == "1.3.12"
     assert log["acquisitions"], "greedy should image something in one orbit"
     # no acquisition beyond the maximum off-nadir angle (small tolerance for pointing error)
@@ -112,7 +112,7 @@ def _last_windows(log):
 
 def test_v1_meta_and_states(walker_log):
     m = walker_log["meta"]
-    assert m["log_schema_version"] == 3
+    assert m["log_schema_version"] == LOG_SCHEMA_VERSION
     for key in ("epoch_utc", "earth_radius_m", "state_dt_s", "max_off_nadir_deg", "gs_min_elev_deg"):
         assert key in m
     assert all(0 < s["image_min_elev_deg"] < 90 for s in m["satellites"])

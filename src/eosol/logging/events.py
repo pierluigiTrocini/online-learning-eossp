@@ -20,8 +20,11 @@ TABLES_V2: tuple[str, ...] = TABLES_V1 + ("rounds",)
 #: Schema v3 (plan 01, R2) adds ``tasks``, the executable tasks of each round (empty without
 #: ``cells``), and ``arrival_s``/``deadline_s`` in ``targets``.
 TABLES_V3: tuple[str, ...] = TABLES_V2 + ("tasks",)
-TABLES: tuple[str, ...] = TABLES_V3
-LOG_SCHEMA_VERSION = 3
+#: Schema v4 (R3) adds ``plans``: every planned task, planned against executed (empty without
+#: ``joint_plan``), and the planned consumption in ``rounds``.
+TABLES_V4: tuple[str, ...] = TABLES_V3 + ("plans",)
+TABLES: tuple[str, ...] = TABLES_V4
+LOG_SCHEMA_VERSION = 4
 #: Tables kept on disk but not streamed live: thousands of rows per round, unused by the viewer.
 NOT_STREAMED: frozenset[str] = frozenset({"tasks"})
 

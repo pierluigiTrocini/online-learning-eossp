@@ -7,10 +7,25 @@ and are only handed to BSK-RL.
 
 from __future__ import annotations
 
+from bsk_rl import data
 from bsk_rl.scene.targets import Target, UniformTargets
 
 from eosol.core.cells import TargetSpec
 from eosol.geometry import R_EQ_M, latlon_to_ecef
+
+
+class NoReward(data.UniqueImageReward):
+    """Keeps the image records of BSK-RL without its reward and without its filter.
+
+    BSK-RL hides from a satellite every target it has imaged. Here an image may turn out to be
+    cloudy: the target stays available until a success reaches the ground (R4).
+    """
+
+    def create_data_store(self, satellite) -> None:
+        super(data.UniqueImageReward, self).create_data_store(satellite)
+
+    def calculate_reward(self, new_data_dict):
+        return dict.fromkeys(new_data_dict, 0.0)
 
 
 class FixedTargets(UniformTargets):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -14,10 +15,13 @@ from eosol.core.cells import TargetSpec, generate_targets, with_arrivals
 from eosol.geometry import min_elevation_for_off_nadir
 from eosol.seeding import SeedManager
 from eosol.sim.orbits import OrbitElements, constellation_orbits, round_period_s
-from eosol.sim.satellites import make_satellite_class
-from eosol.sim.scenario import FixedTargets
+from eosol.sim.satellites import image_tolerance_s, make_satellite_class
+from eosol.sim.scenario import FixedTargets, NoReward
 
-_UNIMPLEMENTED_FEATURES = ("joint_plan", "ground_reward", "nonstationarity", "emergency")
+# BSK-RL warns at every command that names its target instead of an index: expected with joint plans
+logging.getLogger("bsk_rl.act.discrete_actions").addFilter(lambda r: "is not an integer" not in r.getMessage())
+
+_UNIMPLEMENTED_FEATURES = ("ground_reward", "nonstationarity", "emergency")
 
 
 @dataclass
@@ -54,6 +58,8 @@ def _sat_args(cfg: ScenarioConfig, o: OrbitElements, battery_capacity_ws: float)
         omega_init=np.zeros(3),
         wheelSpeeds=np.zeros(3),
     )
+    if cfg.features.joint_plan:
+        args["timeToleranceLower"], args["timeToleranceUpper"] = image_tolerance_s(s.observation_s)
     args.update(s.bsk_sat_args)
     return args
 
@@ -75,7 +81,7 @@ def build_env(cfg: ScenarioConfig, seeds: SeedManager, vizard_dir: str | Path | 
     targets = generate_targets(cfg.cells, seeds.fresh_generator("targets"), seeds.fresh_generator("priorities"))
     period = round_period_s(cfg)
     targets = with_arrivals(targets, cfg.arrivals, seeds, cfg.horizon.n_rounds, period)
-    sat_cls = make_satellite_class(cfg.satellite.n_ahead_image)
+    sat_cls = make_satellite_class(cfg.satellite.n_ahead_image, timed=cfg.features.joint_plan)
     battery_capacity = float(cfg.satellite.bsk_sat_args.get("batteryStorageCapacity", sat_cls.default_sat_args()["batteryStorageCapacity"]))
     satellites = [sat_cls(name=o.name, sat_args=_sat_args(cfg, o, battery_capacity)) for o in orbits]
 
@@ -90,7 +96,8 @@ def build_env(cfg: ScenarioConfig, seeds: SeedManager, vizard_dir: str | Path | 
     env = ConstellationTasking(
         satellites=satellites,
         scenario=FixedTargets(targets),
-        rewarder=data.UniqueImageReward(),  # native control reward only (point 1)
+        # native control reward for the demo policies; with joint plans the reward is on the ground
+        rewarder=NoReward() if cfg.features.joint_plan else data.UniqueImageReward(),
         world_args=world_args,
         sim_rate=cfg.simulation.sim_rate_s,
         max_step_duration=cfg.simulation.state_dt_s,

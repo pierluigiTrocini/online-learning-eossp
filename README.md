@@ -17,7 +17,7 @@ The project produces two things:
    - regret is measured against the policy that knows the true parameters (π*).
 2. **A framework** to implement, test and compare those algorithms on reproducible scenarios.
 
-**Current status:** the simulator layer, the web viewer and a minimal abstract layer are working: synthetic instances, greedy oracle, online environment, reference and test learners, regret. Joint plans with ground reward in the simulator and the bridge between the two layers are still to be built. Thompson Sampling and UCB are included only to exercise the pipeline.
+**Current status:** the simulator layer, the web viewer and a minimal abstract layer are working: synthetic instances, greedy oracle, online environment, reference and test learners, regret. The simulator executes joint plans. The ground reward in the simulator and the bridge between the two layers are still to be built. Thompson Sampling and UCB are included only to exercise the pipeline.
 
 ## Architecture
 
@@ -33,16 +33,16 @@ A bridge will extract abstract instances (tasks, transition times, consumption) 
 │   ├── config/        # scenario YAML loading and validation (pydantic)
 │   ├── core/          # model shared by the two layers, without BSK-RL: tasks, transitions, plans, oracles, outcomes
 │   ├── online/        # abstract layer: instances, synthetic generator, environment, learners, regret
-│   ├── sim/           # BSK-RL environment: orbits, satellites, rounds, task catalogue, episode loop
-│   ├── policies/      # demo policies (greedy, random)
+│   ├── sim/           # BSK-RL environment: orbits, satellites, rounds, task catalogue, plan executor, episode loop
+│   ├── policies/      # demo policies (greedy, random), action by action or as joint plans
 │   ├── logging/       # event sink and JSON Lines episode logs
 │   ├── live/          # live server (Server-Sent Events, standard library only)
 │   ├── provenance.py  # git commit and package versions of a result
 │   ├── seeding.py     # SeedManager: independent random streams derived from one seed
 │   └── geometry.py
-├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests)
+├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests), walker_4sat_full
 ├── configs/online/    # abstract experiments
-├── scripts/           # run_online.py, run_episode.py, check_episode.py, build_basemap.py
+├── scripts/           # run_online.py, run_episode.py, check_episode.py, calibrate_slew.py, build_basemap.py
 ├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
 ├── external/bsk_rl/   # BSK-RL git submodule, pinned at tag v1.3.12 (not modified)
 ├── runs/              # episode logs
@@ -116,7 +116,7 @@ uv run python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.
 | `--rounds` | override the number of rounds (orbits) |
 | `--out` | output folder (default `runs/<name>-s<seed>-<policy>`) |
 
-Each run folder holds `meta.json`, `summary.json`, `timing.json` and JSON Lines files for actions, acquisitions, outcomes, downlinks, states, targets and visibility windows.
+Each run folder holds `meta.json`, `summary.json`, `timing.json` and JSON Lines files for actions, acquisitions, outcomes, downlinks, states, targets, visibility windows, rounds, tasks and joint plans.
 
 ### Abstract experiments
 

@@ -14,12 +14,12 @@ from eosol.sim.orbits import constellation_orbits, round_period_s
 SCEN = Path(__file__).parents[1] / "configs" / "scenarios"
 
 
-@pytest.mark.parametrize("name", ["minimal_1sat", "walker_4sat"])
+@pytest.mark.parametrize("name", ["minimal_1sat", "walker_4sat", "walker_4sat_full", "skysat_dev_6sat", "skysat_ref_13sat"])
 def test_scenarios_validate(name):
     cfg = load_config(SCEN / f"{name}.yaml")
     assert cfg.name == name
     on = {f for f, v in cfg.features.model_dump().items() if v}
-    assert on == (set() if name == "walker_4sat" else {"round_env", "cells"})
+    assert on == {"walker_4sat": set(), "walker_4sat_full": {"round_env", "cells", "joint_plan"}}.get(name, {"round_env", "cells"})
 
 
 def test_override_seed():
