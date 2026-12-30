@@ -27,6 +27,8 @@ STREAMS: tuple[str, ...] = (
     "policy",
     "battery",
     "bsk",
+    "instance",
+    "theta",
 )
 
 
@@ -76,10 +78,19 @@ class SeedManager:
         """New generator of ``stream`` at its initial state (independent of past draws)."""
         return np.random.default_rng(self.stream_seed(stream))
 
+    def generator_for(self, stream: str, key: str) -> np.random.Generator:
+        """New generator that depends only on (stream seed, key).
+
+        Consumers of the same stream (e.g. two learners on ``policy``) do not affect each other.
+        """
+        return np.random.default_rng(_stable_int("g", self.stream_seed(stream), key))
+
     def uniform_for(self, stream: str, key: Hashable | Iterable[Hashable]) -> float:
         """U ~ Uniform[0, 1) that depends only on (stream seed, key) (A17).
 
-        ``key`` must identify the task stably (e.g. ``("sat0", "tgt-12", 37)``).
+        For the outcomes of a task the key is its id string (:func:`eosol.core.tasks.task_id`),
+        in the simulator and in the abstract level alike. Use built-in types only: the hash is
+        taken on ``repr``, and ``np.int64(5)`` and ``5`` have different ones.
         """
         parts = tuple(key) if isinstance(key, (tuple, list)) else (key,)
         return _stable_int("u", self.stream_seed(stream), *parts) / 2.0**64
