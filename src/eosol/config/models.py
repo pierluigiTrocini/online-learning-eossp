@@ -169,6 +169,25 @@ class Illumination(_Strict):
     min_sun_elev_deg: float = Field(default=10.0, ge=-90, lt=90, description="Minimum Sun elevation at the target.")
 
 
+class Outcomes(_Strict):
+    """Stochastic model of the outcomes (A7)-(A9), (A13), (A27). Neutral values."""
+
+    nu: float = Field(default=0.9, gt=0, lt=1, description="ν = E[ξ]: mean of the sensor factor.")
+    kappa: float = Field(default=50.0, gt=0, description="κ: ξ ~ Beta(κν, κ(1−ν)).")
+    noise: Literal["beta", "constant"] = Field(default="beta", description="'constant': ξ = ν (control case).")
+    q_acc: float = Field(default=0.0, ge=0, lt=1, description="q_acc (A27): minimum quality of a success; 0 = clear sky is enough.")
+    quality_known: bool = Field(default=True, description="False hides q(·), ν and w_p from the learners.")
+    prior_alpha: float | list[float] = Field(default=1.0, description="α_c (A13), common or one per class.")
+    prior_beta: float | list[float] = Field(default=1.0, description="β_c (A13), common or one per class.")
+
+    @model_validator(mode="after")
+    def _positive_prior(self) -> "Outcomes":
+        for x in (self.prior_alpha, self.prior_beta):
+            if min(x if isinstance(x, list) else [x], default=0.0) <= 0:
+                raise ValueError("prior parameters must be positive")
+        return self
+
+
 class Simulation(_Strict):
     epoch_utc: str = Field(
         default="2026 JAN 01 00:00:00.000 (UTC)",

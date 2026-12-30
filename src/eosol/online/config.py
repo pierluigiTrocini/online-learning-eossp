@@ -8,7 +8,7 @@ from typing import Literal
 import yaml
 from pydantic import Field, model_validator
 
-from eosol.config.models import Satellite, _Strict
+from eosol.config.models import Outcomes, Satellite, _Strict
 
 
 class SyntheticInstance(_Strict):
@@ -48,6 +48,7 @@ class OnlineConfig(_Strict):
     schema_version: Literal[1] = 1
     name: str
     instance: SyntheticInstance
+    outcomes: Outcomes = Outcomes()
 
 
 def load_online_config(path: str | Path) -> OnlineConfig:

@@ -23,3 +23,11 @@ instance:
     slew_power_w: 30       # E^M
     max_off_nadir_deg: 45
     slew: {omega_max_deg_s: 1.9, alpha_max_deg_s2: 3.5, settle_s: 50, margin_s: 0}  # (A2), provisional
+outcomes:
+  nu: 0.9                  # ξ ~ Beta(κν, κ(1−ν))
+  kappa: 50
+  noise: beta
+  q_acc: 0                 # (A27): clear sky is enough
+  quality_known: true
+  prior_alpha: 1           # θ_c ~ Beta(1, 1), uniform
+  prior_beta: 1
