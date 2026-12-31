@@ -57,7 +57,9 @@ A bridge extracts abstract instances (tasks, geometry, requests, budgets) from B
 
 ### Web viewer
 
-Replay of a `walker_4sat` episode (4 satellites, greedy policy): ground tracks, targets, ground stations, imaging activity, episode summary, event log and timeline.
+Replay of a `skysat_learning_6sat` episode (6 satellites, `ucb_window` learner, round 25 of 40): ground tracks with round boundaries, targets, ground stations, imaging activity, episode summary, event log and timeline.
+
+Every satellite has its own colour, also used for its targets: an outline in a light tint for a target planned in the current round, a filled square for an acquired one. Selecting a satellite fades the others.
 
 | 2D map | 3D globe |
 | --- | --- |
