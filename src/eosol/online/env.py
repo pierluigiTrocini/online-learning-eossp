@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from eosol.core.evaluation import plan_mean_reward, true_means
 from eosol.core.outcomes import OBSERVED, Feedback, OutcomeModel
 from eosol.core.plan import LastTask, Plan, RoundProblem, plan_consumption, validate_plan
 from eosol.online.instance import Instance
@@ -126,9 +127,7 @@ class OnlineEnv:
         prob = self._problem
         if prob is None:
             raise RuntimeError("mean_reward() before problem()")
-        p, idx = prob.tasks, np.array([prob.index[x] for x in plan.task_ids], dtype=int)
-        mu = self._outcomes.mean_reward(prob.priority[idx], p.off_nadir_deg[idx], prob.cell[idx], prob.t)
-        return float(mu[~self._served[p.target[idx]]].sum())
+        return plan_mean_reward(true_means(self._outcomes, prob), prob, plan, self._served)
 
     def execute(self, plan: Plan, controlled: bool = True) -> RoundResult:
         """Execute the joint plan of the current round; an infeasible plan is an error."""

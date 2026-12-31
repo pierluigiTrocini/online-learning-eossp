@@ -18,6 +18,7 @@ from eosol.sim.executor import PlanExecutor, PlannedTask
 from eosol.sim.ground import GroundSegment
 from eosol.sim.problem import ProblemBuilder
 from eosol.sim.recorder import StepLoop, rounded
+from eosol.sim.regret import RegretMeter
 from eosol.sim.tasks import Task, TaskCatalog
 
 
@@ -37,6 +38,9 @@ class RoundEnv:
         outcomes: True outcome model: the reward is computed on the ground (R4). ``None``
             = no outcomes and no feedback; it needs ``joint_plan``.
         emergency: Channel that imposes the plan of some rounds (R6), or ``None``.
+
+    Attributes:
+        meter: Judge of the plans, for the regret; set it before the first step. It needs ``outcomes``.
     """
 
     def __init__(
@@ -52,6 +56,7 @@ class RoundEnv:
         self._problem = None  # RoundProblem of the next round (R3)
         self.executor: PlanExecutor | None = None
         self.n_planned = self.n_executed = 0
+        self.meter: RegretMeter | None = None
         if joint_plan:
             self.problems = ProblemBuilder(loop.cfg, loop.built)
             targets = {t.name: t for t in loop.env.scenario.targets}
@@ -70,6 +75,8 @@ class RoundEnv:
         self.loop.rec.sink.emit("plans", task.row())
         if self.ground is not None:
             self.ground.task_done(task)
+        if self.meter is not None and task.t_image is None:
+            self.meter.not_executed(task.task_id)
 
     def _resources(self) -> dict[str, dict[str, float]]:
         return {
@@ -114,6 +121,8 @@ class RoundEnv:
             plan, urgent = self._emergency.plan(prob)
             self.loop.rec.sink.emit("emergencies", dict(t=prob.t, deadline_s=rounded(t1, 3), urgent=urgent, n_planned=len(plan.task_ids)))
         validate_plan(prob, plan)
+        if self.meter is not None:
+            self.meter.planned(prob, plan, controlled, self.ground.served)
         tasks = self.executor.load(prob, plan, self.problems.target_ids, t1, controlled)
         if self.ground is not None:
             self.ground.planned(tasks)

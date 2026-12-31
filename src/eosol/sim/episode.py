@@ -20,11 +20,12 @@ from eosol.core.outcomes import OutcomeModel
 from eosol.core.theta import make_theta
 from eosol.logging.events import EventSink
 from eosol.policies.demo import make_policy
-from eosol.policies.plans import DEMOS, PolicySpec, check_policy, make_plan_policy, policy_label
+from eosol.policies.plans import DEMOS, REFERENCE, PolicySpec, check_policy, make_plan_policy, policy_label
 from eosol.policies.state import load_state, save_state
 from eosol.seeding import SeedManager
 from eosol.sim.builder import build_env
 from eosol.sim.recorder import EpisodeRecorder, EpisodeStopped, StepLoop
+from eosol.sim.regret import RegretMeter, load_reference, save_reference
 from eosol.sim.round_env import RoundEnv
 from eosol.sim.tasks import TaskCatalog
 
@@ -46,6 +47,7 @@ def run_episode(
     on_step: Callable[[float], None] | None = None,
     load_from: str | Path | None = None,
     save_to: str | Path | None = None,
+    references: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run one episode of ``cfg`` with seed ``cfg.seed`` and return the summary.
 
@@ -62,6 +64,8 @@ def run_episode(
         load_from: State from which the learner starts (:mod:`eosol.policies.state`).
         save_to: File for the state of the learner at the end. The outcomes still in flight
             are not in it.
+        references: Folder of the finished episodes of π* (:mod:`eosol.sim.regret`). An episode
+            of π* is added to it; any other one looks there for its trajectory regret.
     """
     check_policy(policy, cfg)
     t_wall0 = time.perf_counter()
@@ -89,6 +93,9 @@ def run_episode(
             outcomes=outcomes,
             emergency=EmergencyChannel(cfg.emergency, seeds, cfg.horizon.n_rounds) if cfg.features.emergency else None,
         )
+        if joint and outcomes is not None:
+            known = load_reference(references, cfg, seeds, oracle) if references is not None and policy != REFERENCE else None
+            env.meter = RegretMeter(outcomes, actor, env.problems.target_ids, known)
         obs, info = env.reset()
         over = info["stopped"]
         while not over:
@@ -108,7 +115,9 @@ def run_episode(
         summary.update(n_planned=env.n_planned, n_executed=env.n_executed)
     if joint and env.ground is not None:
         g = env.ground
-        summary.update(reward=round(g.reward, 6), n_successes=g.n_successes, n_late=g.n_late)
+        summary.update(reward=round(g.reward, 6), n_successes=g.n_successes, n_late=g.n_late, regret=env.meter.summary())
+        if policy == REFERENCE and references is not None and not loop.stopped and len(env.meter.rows) == cfg.horizon.n_rounds:
+            save_reference(references, cfg, seeds, oracle, env.meter)
     t_wall_end = time.perf_counter()
     summary["timing"] = dict(
         build_and_reset_s=round(t_wall_reset - t_wall0, 3),

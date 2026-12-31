@@ -72,6 +72,11 @@ class GroundSegment:
         """V_t: targets with a planned task whose feedback has not been delivered yet."""
         return set(self._open.values())
 
+    @property
+    def served(self) -> set[str]:
+        """D*_t: targets with a success, delivered or not. For the regret only."""
+        return set(self._first)
+
     def task_done(self, task: PlannedTask) -> None:
         """The executor closed a task: with an image, or as a divergence."""
         if task.t_image is None:

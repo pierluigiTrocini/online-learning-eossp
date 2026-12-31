@@ -222,7 +222,7 @@ class LiveHub:
                 self.done, self.error, self._anchor = False, None, None
                 cfg, policy, run_dir = self.cfg, self.policy, self.run_dir
             try:
-                run_episode(cfg, MultiSink([LogSink(run_dir), self.stream]), policy=policy, on_step=self.on_step)
+                run_episode(cfg, MultiSink([LogSink(run_dir), self.stream]), policy=policy, on_step=self.on_step, references=self.runs_root / "reference")
             except Exception as e:  # keep the server alive; report the error to the viewer
                 traceback.print_exc()
                 with self.cond:

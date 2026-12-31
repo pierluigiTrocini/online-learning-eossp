@@ -116,6 +116,7 @@ uv run python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.
 | `--policy` | `greedy`, `random` or `known_theta`, that is π* (default `greedy`) |
 | `--learner` | label of a learner, such as `ucb_window` or `ts_window`: it decides the plan of every round and learns from the outcomes that reach the ground. The scenario needs `joint_plan` and `ground_reward` |
 | `--learners-from` | abstract experiment that describes the learners (default `configs/online/wide_stationary.yaml`) |
+| `--reference` | first run π* on the same scenario and seed, unless `runs/reference/` already has it. The trajectory regret needs it: without it that value is missing |
 | `--save-state`, `--load-state` | file with what the learner knows at the end of the episode, or from which it starts. The new episode is marked `warm_start` in `meta.json`: do not compare it with learners that start from nothing. Outcomes still in flight are not saved, and the bonus of UCB counts the rounds from 1 again |
 | `--rounds` | override the number of rounds (orbits) |
 | `--out` | output folder (default `runs/<name>-s<seed>-<policy>`) |

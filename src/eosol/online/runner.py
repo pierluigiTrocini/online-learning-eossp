@@ -20,6 +20,7 @@ import numpy as np
 import yaml
 
 from eosol.core.emergency import EmergencyChannel
+from eosol.core.evaluation import comparison_plan, true_means
 from eosol.core.learners import KnownTheta, Learner, make_learner
 from eosol.core.milp import MilpOracle, make_oracle
 from eosol.core.oracles import Oracle, QuickBound, dp_upper_bound, plan_value
@@ -82,7 +83,6 @@ def run_episode(
             even if a time limit makes two solutions of the same problem differ.
     """
     env, results, timing = OnlineEnv(instance, outcomes, delay, allow_in_flight), [], Counter() if timing is None else timing
-    truth = KnownTheta(outcomes)
     for t in range(1, instance.meta.n_rounds + 1):
         c0 = time.perf_counter()
         feedback = env.deliver(t)
@@ -101,8 +101,8 @@ def run_episode(
             on_plan(problem, plan, controlled)
         best = None
         if benchmark is not None and controlled:
-            mu = truth.select(problem)
-            best = env.mean_reward(plan if benchmark is oracle and np.array_equal(scores, mu) else benchmark.solve(mu, problem))
+            mine = (scores, plan) if benchmark is oracle else ()
+            best = env.mean_reward(comparison_plan(true_means(outcomes, problem), problem, benchmark, *mine))
         c6 = time.perf_counter()
         result = replace(env.execute(plan, controlled), certified_ratio=solution.certified_ratio if controlled else None)
         if benchmark is not None:

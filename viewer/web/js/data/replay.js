@@ -11,7 +11,7 @@ async function listDir(path) {
 /** Run folders, newest first: [{name, mtime, live}] ("live/<dir>" for live episodes). */
 export async function listRuns() {
   const top = await listDir("/runs/");
-  const out = top.filter(e => e.name !== "live").map(e => ({ name: e.name, mtime: Date.parse(e.mtime), live: false }));
+  const out = top.filter(e => e.name !== "live" && e.name !== "reference").map(e => ({ name: e.name, mtime: Date.parse(e.mtime), live: false }));
   if (top.some(e => e.name === "live")) {
     for (const e of await listDir("/runs/live/")) out.push({ name: `live/${e.name}`, mtime: Date.parse(e.mtime), live: true });
   }
