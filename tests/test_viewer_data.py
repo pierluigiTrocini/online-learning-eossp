@@ -37,5 +37,6 @@ def data(tmp_path_factory):
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed: the JavaScript of the viewer is not tested")
 def test_viewer_data(data):
-    out = subprocess.run([NODE, "--test", str(ROOT / "tests/viewer/learning.test.mjs")], capture_output=True, text=True, env={**os.environ, "EOSOL_VIEWER_DATA": str(data)}, timeout=120)
+    scripts = [str(ROOT / "tests/viewer" / f"{name}.test.mjs") for name in ("learning", "assignment")]
+    out = subprocess.run([NODE, "--test", *scripts], capture_output=True, text=True, env={**os.environ, "EOSOL_VIEWER_DATA": str(data)}, timeout=120)
     assert out.returncode == 0, out.stdout[-4000:] + out.stderr[-2000:]

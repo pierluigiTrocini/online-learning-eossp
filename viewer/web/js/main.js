@@ -7,7 +7,7 @@ import { listRuns, loadRun } from "./data/replay.js";
 import { coverage, footprints, frameCache, labels, links } from "./layers/activity.js";
 import { background, cells, clearSky, graticule, selectedCell } from "./layers/base.js";
 import { roundMarks, satellites, stations, targets, tracks } from "./layers/scene.js";
-import { ERROR_CSS, THETA_CSS, satColor } from "./theme.js";
+import { ERROR_CSS, THETA_CSS, satColor, satTint } from "./theme.js";
 import { Charts } from "./ui/charts.js";
 import { ScenarioEditor } from "./ui/editor.js";
 import { exportCharts, exportMap } from "./ui/export.js";
@@ -149,8 +149,9 @@ function fillEpisode(ep) {
   const li = (sw, text) => { const e = document.createElement("li"); e.innerHTML = `${sw}<span></span>`; e.lastChild.textContent = text; return e; };
   $("legend").replaceChildren(
     ...ep.sats.map((s, k) => li(`<span class="sw" style="background:${satColor(k)}"></span>`, s.name)),
-    li('<span class="sw hollow"></span>', "target, not yet acquired (size ∝ priority ρ)"),
-    li('<span class="sw filled"></span>', "target acquired"),
+    li('<span class="sw hollow"></span>', "target, not assigned (size ∝ priority ρ)"),
+    li(`<span class="sw" style="border:2px solid ${satTint(0)}"></span>`, "target planned in this round, in the light tint of its satellite"),
+    li(`<span class="sw" style="background:${satTint(0)}"></span>`, "target acquired, in the light tint of its satellite"),
     li('<span class="sw tri"></span>', "ground station"),
     li('<span class="sw" style="border-top:2px solid #d9cfc9;height:0"></span>', "track: last round Π (solid), next Π/2 (dashed)"),
     li('<span class="sw" style="border:1px solid #d9cfc9;border-radius:50%!important"></span>', `field of regard (off-nadir ≤ ${m.max_off_nadir_deg ?? "?"}°)`),

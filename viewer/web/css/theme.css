@@ -66,7 +66,7 @@ dt { color: var(--muted); } dd { margin: 0; text-align: right; overflow-wrap: an
 .legend { list-style: none; margin: 0; padding: 0; }
 .legend li { display: flex; align-items: center; gap: 8px; margin: 4px 0; color: var(--text-2); }
 .sw { width: 10px; height: 10px; flex: none; display: inline-block; }
-.sw.hollow { border: 1px solid var(--text-2); } .sw.filled { background: var(--text); }
+.sw.hollow { border: 1px solid var(--text-2); }
 .sw.tri { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 10px solid var(--text); }
 
 .timeline { gap: 12px; }

@@ -1,17 +1,23 @@
 // Colours shared by canvas layers. UI chrome uses the 4-colour base of the theme; data hues are
-// reserved for satellites (categorical palette validated on the #1F0318 surface: lightness band,
-// chroma, adjacent CVD ΔE >= 8.4, normal-vision ΔE >= 19.3, contrast >= 3:1). Satellites are always
-// direct-labelled, so identity never relies on colour alone. Targets and stations use text inks.
+// reserved for satellites (13 categorical hues validated on the #1F0318 surface: lightness band,
+// chroma, adjacent CVD ΔE >= 11, normal-vision ΔE >= 20, contrast >= 3:1; pairs that are not
+// adjacent can look alike, down to ΔE 9 and less with CVD). Satellites are always direct-labelled and
+// the selected one stands out, so identity never relies on colour alone. A target takes the light
+// tint of its satellite; free targets and stations use text inks.
 
 export const BASE = { bg: "#1F0318", accent: "#F2AF29", line: "#DD5013", text: "#FFFCF9" };
 export const INK = { primary: "#FFFCF9", secondary: "#d9cfc9", muted: "#9c8b8f", faint: "rgba(255,252,249,0.14)" };
 export const SEA = "#25101f";
 export const LAND = "#3a2430";
-export const SAT_COLORS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9", "#e66767"];
+export const SAT_COLORS = ["#fd6358", "#b779fb", "#0285a2", "#5ab72f", "#b45c05", "#b341a9", "#34a2fe", "#058d66", "#c89306", "#f5609a", "#5e65e4", "#09b3b1", "#7c7d02"];
 export const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
 
-/** Colour of satellite k: fixed order, never cycled (a 9th satellite reuses grey + its label). */
+/** Colour of satellite k: fixed order, never cycled (a 14th satellite reuses grey + its label). */
 export const satColor = k => (k < SAT_COLORS.length ? SAT_COLORS[k] : INK.secondary);
+
+const TINT_WHITE = 0.45;   // share of white in the tint of a satellite
+/** Light tint of satellite k, for the targets assigned to it: same hue as its marker, lighter. */
+export const satTint = k => `#${channels(satColor(k)).map(v => Math.round(v + (255 - v) * TINT_WHITE).toString(16).padStart(2, "0")).join("")}`;
 
 export function rgba(hex, a) {
   const n = parseInt(hex.slice(1), 16);

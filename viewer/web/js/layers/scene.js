@@ -1,6 +1,6 @@
 // Data layers: ground tracks, targets, ground stations, satellites.
 
-import { INK, MONO, rgba, satColor } from "../theme.js";
+import { BASE, INK, MONO, rgba, satColor, satTint } from "../theme.js";
 
 /** Polyline over (lon, lat) samples [i0, i1], broken at the antimeridian (2D) and on the hidden side (3D). */
 function polyline(c, P, lon, lat, i0, i1, wrap) {
@@ -49,20 +49,36 @@ export function roundMarks(c, P, { ep, t, opts }) {
   }
 }
 
-/** Targets: hollow = not yet acquired at t, filled = acquired by some satellite, faint = request not
-    arrived yet (a_i > t) or expired; size ~ priority ρ. */
-export function targets(c, P, { ep, t, opts, view }) {
+/** Targets, size ~ priority ρ. Free: white outline, faint when the request has not arrived yet
+    (a_i > t) or has expired. Assigned: the light tint of its satellite, outline = planned, filled =
+    acquired. With a satellite selected, the targets of the others fade. */
+export function targets(c, P, { ep, t, opts, view, sel, cache }) {
   if (!opts.targets) return;
   c.lineWidth = 1;
+  const assigned = [];                               // drawn after the free ones, on top of them
   for (const g of ep.targets) {
     const p = P(g.lon_deg, g.lat_deg); if (!p) continue;
     const [x, y] = p;
     if (x < -10 || x > view.W + 10 || y < -10 || y > view.H + 10) continue;
-    const r = 1.8 + 2.2 * Math.min(1, g.priority), acq = ep.firstAcq.get(g.target_id);
-    if (acq !== undefined && acq <= t) { c.fillStyle = INK.primary; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
-    else if ((g.arrival_s ?? 0) > t || (g.deadline_s ?? Infinity) < t) { c.strokeStyle = rgba("#FFFCF9", 0.16); c.strokeRect(x - r + 0.5, y - r + 0.5, 2 * r - 1, 2 * r - 1); }
-    else { c.strokeStyle = rgba("#FFFCF9", 0.35 + 0.45 * Math.min(1, g.priority)); c.strokeRect(x - r + 0.5, y - r + 0.5, 2 * r - 1, 2 * r - 1); }
+    const r = 1.8 + 2.2 * Math.min(1, g.priority), a = cache.assigned.get(g.target_id);
+    if (a) { assigned.push({ x, y, r, ...a }); continue; }
+    const closed = (g.arrival_s ?? 0) > t || (g.deadline_s ?? Infinity) < t;
+    c.strokeStyle = rgba("#FFFCF9", closed ? 0.16 : 0.35 + 0.45 * Math.min(1, g.priority));
+    c.strokeRect(x - r + 0.5, y - r + 0.5, 2 * r - 1, 2 * r - 1);
   }
+  assigned.sort((a, b) => (a.k === sel) - (b.k === sel));   // those of the selected satellite last
+  for (const { x, y, r: r0, k, state } of assigned) {
+    const r = r0 + (k === sel ? 1 : 0), tint = satTint(k);
+    c.globalAlpha = sel >= 0 && k !== sel ? 0.25 : 1;
+    if (state === "acquired") {                      // 1 px dark rim: readable over the cell map too
+      c.fillStyle = BASE.bg; c.fillRect(x - r - 1, y - r - 1, 2 * r + 2, 2 * r + 2);
+      c.fillStyle = tint; c.fillRect(x - r, y - r, 2 * r, 2 * r);
+    } else {
+      c.strokeStyle = BASE.bg; c.lineWidth = 3.5; c.strokeRect(x - r, y - r, 2 * r, 2 * r);
+      c.strokeStyle = tint; c.lineWidth = 1.5; c.strokeRect(x - r, y - r, 2 * r, 2 * r);
+    }
+  }
+  c.globalAlpha = 1; c.lineWidth = 1;
 }
 
 /** Ground stations: triangle + name. */

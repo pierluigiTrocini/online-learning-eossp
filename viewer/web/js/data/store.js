@@ -3,7 +3,7 @@
 
 import { Learning } from "./learning.js";
 
-export const TABLES = ["targets", "states", "actions", "acquisitions", "downlinks", "outcomes", "windows", "theta", "learner_cells", "choices", "regret", "emergencies"];
+export const TABLES = ["targets", "states", "actions", "acquisitions", "downlinks", "outcomes", "windows", "theta", "learner_cells", "choices", "regret", "emergencies", "plans"];
 
 const MONTHS = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
@@ -79,6 +79,7 @@ export class Episode {
     this.stationWindowsBy = this.sats.map(() => []);  // ground-station windows of satellite k
     this.theta = new Map();                           // round t -> true θ_t, one value per class (R5)
     this.learning = new Learning();                   // what the learner knows and chooses (schema v8)
+    this.planned = new Map();                         // round t -> Map(target_id -> satellite index)
     this.tEnd = 0;                                    // latest simulated time seen
     this.summary = null;
     this.version = 0;                                 // bumps on every change (for caches)
@@ -118,10 +119,23 @@ export class Episode {
         break;
       }
       case "theta": this.theta.set(r.t, r.theta); break;
-      case "learner_cells": case "choices": case "regret": case "emergencies": this.learning.add(table, r); break;
+      case "choices": {                              // the plan as soon as it is made (rounds of the learner)
+        this.learning.add(table, r);
+        const [sat, target] = r.task_id.split("|");
+        this._plan(r.t, sat, target);
+        break;
+      }
+      case "plans": this._plan(r.t, r.sat, r.target_id); break;   // every plan, once the fate of the task is known
+      case "learner_cells": case "regret": case "emergencies": this.learning.add(table, r); break;
       default: return;                                // unknown table (newer schema): ignored
     }
     this.version++;
+  }
+
+  _plan(t, sat, target) {
+    const k = this.satIndex.get(sat); if (k === undefined) return;
+    if (!this.planned.has(t)) this.planned.set(t, new Map());
+    this.planned.get(t).set(target, k);
   }
 
   appendRows(rows) { for (const [table, r] of rows) this.append(table, r); }

@@ -1,5 +1,6 @@
 // Activity layers: imaging footprint, station coverage, satellite→target / station links, state labels.
 
+import { assignments } from "../data/assign.js";
 import { REASON_TEXT, satActivity } from "../data/derive.js";
 import { INK, MONO, STATUS, rgba, satColor } from "../theme.js";
 import { satRho } from "./scene.js";
@@ -119,7 +120,9 @@ export function labels(c, P, { ep, opts, cache, view }) {
   });
 }
 
-/** Per-frame cache: state and activity of every satellite at t (computed once, used by all layers). */
+/** Per-frame cache: state and activity of every satellite at t, and the satellite of every assigned
+ *  target (computed once, used by all layers). */
 export function frameCache(ep, t) {
-  return { state: ep.tracks.map(tr => tr.at(t)), activity: ep.sats.map((_, k) => satActivity(ep, k, t)) };
+  const activity = ep.sats.map((_, k) => satActivity(ep, k, t));
+  return { state: ep.tracks.map(tr => tr.at(t)), activity, assigned: assignments(ep, t, activity) };
 }
