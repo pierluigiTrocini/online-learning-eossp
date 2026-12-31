@@ -19,6 +19,12 @@ from eosol.sim.problem import ProblemBuilder
 from eosol.sim.tasks import TaskCatalog
 
 
+def with_steady_flow(cfg: ScenarioConfig, per_round: int, lifetime_rounds: float) -> ScenarioConfig:
+    """``cfg`` with ``per_round`` new requests in every round instead of its own arrivals; the name says so."""
+    arrivals = dict(per_round=per_round, lifetime_rounds=lifetime_rounds)
+    return ScenarioConfig.model_validate({**cfg.model_dump(), "name": f"{cfg.name}_flow{per_round}", "arrivals": arrivals})
+
+
 def extract_instance(cfg: ScenarioConfig) -> Instance:
     """Instance of the scenario with seed ``cfg.seed``.
 

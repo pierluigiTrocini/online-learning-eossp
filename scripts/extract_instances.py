@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from eosol.bridge.extract import extract_instance, online_config
+from eosol.bridge.extract import extract_instance, online_config, with_steady_flow
 from eosol.config import load_config
 from eosol.online.instance import competition_ratio
 
@@ -26,10 +26,16 @@ def main() -> None:
     p.add_argument("--seeds", type=int, default=1, help="number of seeds")
     p.add_argument("--first-seed", type=int, default=0)
     p.add_argument("--rounds", type=int, default=None, help="override horizon.n_rounds")
+    p.add_argument("--arrivals-per-round", type=int, default=None, help="replace the arrivals with a steady flow of requests; adds _flowN to the name")
+    p.add_argument("--lifetime-rounds", type=float, default=None, help="deadline of the requests of that flow, in rounds after the arrival")
     p.add_argument("--out", type=Path, default=None, help="folder (default: outputs/instances/<name>)")
     args = p.parse_args()
+    if (args.arrivals_per_round is None) != (args.lifetime_rounds is None):
+        p.error("--arrivals-per-round and --lifetime-rounds go together")
 
     cfg = load_config(args.config)
+    if args.arrivals_per_round is not None:
+        cfg = with_steady_flow(cfg, args.arrivals_per_round, args.lifetime_rounds)
     if args.rounds is not None:
         cfg = cfg.model_validate({**cfg.model_dump(), "horizon": {**cfg.horizon.model_dump(), "n_rounds": args.rounds}})
     out, seeds = args.out or Path("outputs/instances") / cfg.name, range(args.first_seed, args.first_seed + args.seeds)

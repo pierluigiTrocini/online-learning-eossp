@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from eosol.bridge.extract import extract_instance, online_config
+from eosol.bridge.extract import extract_instance, online_config, with_steady_flow
 from eosol.bridge.validate import validate_plans
 from eosol.config import load_config
 from eosol.config.models import Arrivals, Cells, ScenarioConfig
@@ -67,6 +67,13 @@ def test_steady_flow_is_checked(bad):
 def test_extraction_with_the_steady_flow():
     inst = extract_instance(scenario(rounds=2, arrivals=dict(per_round=150, lifetime_rounds=4)))
     assert len(inst.targets) == 150 * 5 and np.isfinite(inst.targets.deadline_s).all() and all(len(p) for p in inst.rounds)
+
+
+def test_steady_flow_replaces_the_arrivals_only():
+    cfg = load_config(SCENARIOS / "skysat_dev_6sat.yaml")
+    flow = with_steady_flow(cfg, 400, 10)
+    assert (flow.name, flow.arrivals) == ("skysat_dev_6sat_flow400", Arrivals(per_round=400, lifetime_rounds=10))
+    assert flow.model_copy(update=dict(name=cfg.name, arrivals=cfg.arrivals)) == cfg
 
 
 # --- extraction --------------------------------------------------------------------------
