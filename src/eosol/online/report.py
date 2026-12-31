@@ -109,7 +109,8 @@ def _pm(x: dict, sign: bool = False) -> str:
     return f"{x['mean']:{'+' if sign else ''}.1f}" + ("" if x["stderr"] is None else f" ± {x['stderr']:.1f}")
 
 
-def _table(head: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
+def markdown_table(head: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
+    """Lines of a Markdown table, with an empty one at the end."""
     return ["| " + " | ".join(x) + " |" for x in (head, ["---"] * len(head), *rows)] + [""]
 
 
@@ -123,7 +124,7 @@ def markdown(main: Sequence[Run], greedy: Sequence[Run], sensitivity: Sequence[R
             other = n not in (base, REFERENCE)
             cells = [compare(r, m, n, base) for m in ("pseudo_regret", "per_round_regret")] if other else []
             rows.append([n, *(_pm(_statistics(r.totals[m][n])) for m in METRICS), *(f"{_pm(c, True)} ({c['better']}/{c['n_seeds']})" for c in cells), *([] if other else ["", ""])])
-        out += _table(["learner", "reward", "trajectory regret", "per-round regret", f"trajectory, minus {base} (seeds won)", f"per-round, minus {base} (seeds won)"], rows)
+        out += markdown_table(["learner", "reward", "trajectory regret", "per-round regret", f"trajectory, minus {base} (seeds won)", f"per-round, minus {base} (seeds won)"], rows)
         if r.optimality:
             o = r.optimality
             out += [f"Problems not proven optimal: {o['plans_not_proven']} of {o['plans']} plans, {o['comparisons_not_proven']} of {o['comparisons']} comparison plans.", ""]
@@ -133,7 +134,7 @@ def markdown(main: Sequence[Run], greedy: Sequence[Run], sensitivity: Sequence[R
             check_same_experiment(a, b)
             out += [f"### {a.config.name} and {b.config.name}", ""]
             rows = [[n, _pm(_statistics(a.totals["reward"][n])), _pm(_statistics(b.totals["reward"][n])), _pm(_statistics(a.totals["reward"][n] - b.totals["reward"][n]), True)] for n in a.learners]
-            out += _table(["learner", f"reward, {a.config.oracle.kind}", f"reward, {b.config.oracle.kind}", "paired difference"], rows)
+            out += markdown_table(["learner", f"reward, {a.config.oracle.kind}", f"reward, {b.config.oracle.kind}", "paired difference"], rows)
             for m, label in (("pseudo_regret", "trajectory regret"), ("per_round_regret", "per-round regret")):
                 out += [f"Order by {label}, {a.config.oracle.kind}: {', '.join(ranking(a, m))}.", ""]
                 changed = swaps(a, b, m)
@@ -144,5 +145,5 @@ def markdown(main: Sequence[Run], greedy: Sequence[Run], sensitivity: Sequence[R
         for m, label in (("pseudo_regret", "Trajectory regret"), ("per_round_regret", "Per-round regret")):
             names = [n for n in sensitivity[0].learners if n != REFERENCE]
             out += [f"{label}, {sensitivity[0].config.oracle.kind} oracle.", ""]
-            out += _table(["run", "ρ", "δ_max", *names], [[r.config.name, f"{r.config.outcomes.cloud_correlation:g}", str(r.config.max_delay_rounds), *(_pm(_statistics(r.totals[m][n])) for n in names)] for r in sensitivity])
+            out += markdown_table(["run", "ρ", "δ_max", *names], [[r.config.name, f"{r.config.outcomes.cloud_correlation:g}", str(r.config.max_delay_rounds), *(_pm(_statistics(r.totals[m][n])) for n in names)] for r in sensitivity])
     return "\n".join(out)

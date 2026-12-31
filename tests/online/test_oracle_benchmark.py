@@ -10,7 +10,7 @@ from eosol.config.models import Emergency
 from eosol.core.learners import KnownTheta
 from eosol.core.oracles import GreedyOracle
 from eosol.online.config import load_online_config
-from eosol.online.oracle_benchmark import COLUMNS, benchmark, collect_problems, pick
+from eosol.online.oracle_benchmark import COLUMNS, benchmark, collect_problems, markdown, pick, summarize
 from eosol.online.runner import make_world, replay_learner
 from eosol.seeding import SeedManager
 
@@ -63,3 +63,24 @@ def test_unproven_rounds_have_no_observed_ratio():
     rows = [benchmark(x, time_limit_s=1e-6) for x in collect_problems(small(n_rounds=5), 0)]
     unproven = [r for r in rows if not r["proven"]]
     assert unproven and all(r["observed_ratio"] is None and 0 < r["certified_best"] <= 1 for r in unproven)
+
+
+def _row(instance, learner, proven, observed, quick, best, milp_s, n_tasks=10):
+    return dict(instance=instance, learner=learner, proven=proven, observed_ratio=observed, certified_quick=quick, certified_best=best, milp_s=milp_s, greedy_s=0.01, n_tasks=n_tasks)
+
+
+def test_summary_by_hand():
+    rows = [
+        _row("a", "x", True, 1.0, 0.8, 1.0, 2.0), _row("a", "x", True, 0.9, 0.7, 0.9, 4.0, n_tasks=30),
+        _row("a", "y", False, None, 0.6, 0.65, 60.0), _row("b", "x", False, None, 0.5, 0.5, 61.0),
+    ]
+    a, b = summarize(rows)
+    assert (a["instance"], a["n_problems"], a["n_proven"], a["tasks_min"], a["tasks_max"]) == ("a", 3, 2, 10, 30)
+    assert (a["observed_mean"], a["observed_min"]) == (pytest.approx(0.95), 0.9)  # the unproven problem is out
+    assert (a["certified_quick_mean"], a["certified_quick_min"]) == (pytest.approx(0.7), 0.6)
+    assert (a["certified_best_mean"], a["certified_best_min"]) == (pytest.approx(0.85), 0.65)
+    assert (a["milp_median_s"], a["milp_max_s"]) == (4.0, 60.0)
+    assert (b["n_proven"], b["observed_mean"], b["observed_min"]) == (0, None, None)
+    assert [(r["instance"], r["learner"], r["n_problems"]) for r in summarize(rows, ("instance", "learner"))] == [("a", "x", 2), ("a", "y", 1), ("b", "x", 1)]
+    text = markdown(rows, 60)
+    assert "| a | 10–30 | 2/3 | 4.0 / 60.0 | 95.0% / 90.0% | 70.0% / 60.0% | 85.0% / 65.0% |" in text and "| b | 10–10 | 0/1 | 61.0 / 61.0 | – / – |" in text

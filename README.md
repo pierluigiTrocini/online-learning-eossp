@@ -43,7 +43,7 @@ A bridge extracts abstract instances (tasks, geometry, requests, budgets) from B
 │   └── geometry.py
 ├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests), walker_4sat_full
 ├── configs/online/    # abstract experiments
-├── scripts/           # run_online.py, compare_in_flight.py, run_episode.py, extract_instances.py, validate_plans.py, check_episode.py, calibrate_slew.py, build_basemap.py
+├── scripts/           # run_online.py, compare_in_flight.py, run_episode.py, extract_instances.py, validate_plans.py, check_episode.py, calibrate_slew.py, benchmark_oracle.py, build_basemap.py
 ├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
 ├── external/bsk_rl/   # BSK-RL git submodule, pinned at tag v1.3.12 (not modified)
 ├── runs/              # episode logs
@@ -169,7 +169,15 @@ The plans of an abstract episode can then be executed in BSK-RL, to count how ma
 uv run python scripts/validate_plans.py --instances outputs/instances/skysat_dev_6sat --learner ucb_window
 ```
 
-A learning problem needs competition: `extract_instances.py` prints the ratio between visible targets and image capacity, and the runner warns when it is below 3. In a scenario, `arrivals: {per_round: N, lifetime_rounds: L}` replaces the fixed catalogue with a steady flow of N requests per round.
+A learning problem needs competition: `extract_instances.py` prints the ratio between visible targets and image capacity, and the runner warns when it is below 3. In a scenario, `arrivals: {per_round: N, lifetime_rounds: L}` replaces the fixed catalogue with a steady flow of N requests per round. The options `--arrivals-per-round N --lifetime-rounds L` of `extract_instances.py` do the same without another scenario file.
+
+How far is the greedy oracle from the optimum on these instances? `benchmark_oracle.py` solves early, central and late rounds of an episode with both oracles:
+
+```bash
+uv run python scripts/benchmark_oracle.py --instances outputs/instances/skysat_* --processes 3
+```
+
+`outputs/oracle_benchmark/` gets one row per problem (`solves.csv`) and the summary. The *observed* ratio, greedy over optimum, exists only where the optimum is proven and is an estimate; the *certified* one, greedy over a proven upper bound, holds for every round but may be much lower than the true ratio.
 
 ## Third-party components
 

@@ -3,6 +3,7 @@
 Example:
     uv run python scripts/benchmark_oracle.py --instances outputs/instances/skysat_* --processes 3
 
+Writes solves.csv (one row per problem), summary.csv, summary.md and meta.json.
 The time limit is a real duration: other work on the computer may leave more rounds unproven.
 Large rounds need more than 2 GB of memory per process.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import multiprocessing
 import sys
 import time
@@ -18,12 +20,13 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 from eosol.online.config import OnlineConfig, load_online_config
-from eosol.online.oracle_benchmark import COLUMNS, benchmark, collect_problems
+from eosol.online.oracle_benchmark import benchmark, collect_problems, markdown, summarize
+from eosol.provenance import git_commit, git_dirty, package_versions
 
 
 def _write(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, COLUMNS, lineterminator="\n")
+        w = csv.DictWriter(f, list(rows[0]), lineterminator="\n")
         w.writeheader()
         w.writerows({k: f"{v:.9g}" if isinstance(v, float) else v for k, v in r.items()} for r in rows)
 
@@ -59,6 +62,16 @@ def main() -> None:
             _write(args.out / "solves.csv", [rows[n] for n in sorted(rows)])  # what is done survives an interruption
             print(f"{len(rows)}/{len(problems)} {time.perf_counter() - c0:.0f} s: {r['instance']} {r['learner']} t={r['t']} {r['n_tasks']} tasks, "
                   f"{r['milp_s']:.1f} s, {'optimal' if r['proven'] else 'NOT PROVEN'}", file=sys.stderr, flush=True)
+    done = [rows[n] for n in sorted(rows)]
+    _write(args.out / "summary.csv", summarize(done, ("instance", "learner")))
+    text = markdown(done, args.time_limit)
+    (args.out / "summary.md").write_text(text, encoding="utf-8")
+    meta = dict(
+        git_commit=git_commit(), git_dirty=git_dirty(), versions=package_versions("numpy", "scipy", "eosol"), instances=[str(x) for x in args.instances],
+        learners=specs, seed=args.seed, rounds=args.rounds, time_limit_s=args.time_limit, processes=args.processes, wall_s=round(time.perf_counter() - c0, 1),
+    )
+    (args.out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    print(text)
     print(f"results: {args.out}")
 
 
