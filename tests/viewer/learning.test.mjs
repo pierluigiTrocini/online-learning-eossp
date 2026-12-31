@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { cellHistory, cellMap, cellOf, choicesOf, intervalMeaning, learnerText, percent, shownRound, signed } from "../../viewer/web/js/data/learning.js";
+import { cellHistory, cellMap, cellOf, choicesOf, intervalMeaning, learnerText, percent, referenceCommand, regretSeries, shownRound, signed, thetaChanges } from "../../viewer/web/js/data/learning.js";
 import { Episode, TABLES } from "../../viewer/web/js/data/store.js";
 
 const DATA = process.env.EOSOL_VIEWER_DATA;
@@ -99,6 +99,30 @@ test("the two parts of a score", () => {
     }
     if (run === "ucb") assert.ok(explored > 0 && unseen > 0);
   }
+});
+
+test("regret, cumulated and by round", () => {
+  for (const [run, reference] of [["ucb", false], ["ts", true], ["pi", true]]) {
+    const ep = load(run), rows = rowsOf(run, "regret");
+    const one = regretSeries(ep, 4, false), sum = regretSeries(ep, 4, true);
+    assert.deepEqual(one.t, [1, 2, 3, 4]); assert.deepEqual(one.emergencies, [2]); assert.equal(one.reference, reference);
+    assert.deepEqual(one.perRound, rows.map(r => r.per_round_regret));
+    near(sum.perRound[3], expected.regret[run].per_round_regret);
+    if (reference) { near(sum.trajectory[3], expected.regret[run].trajectory_regret); assert.deepEqual(one.trajectory, rows.map(r => r.trajectory_regret)); }
+    else { assert.deepEqual(sum.trajectory, [null, null, null, null]); assert.equal(expected.regret[run].trajectory_regret, null); }
+    if (run === "pi") assert.ok([...sum.perRound, ...sum.trajectory].every(x => x === 0));
+    assert.deepEqual(regretSeries(ep, 2, true).t, [1, 2]);                  // up to the current round
+    assert.deepEqual(one.changes, expected.changes); assert.deepEqual(thetaChanges(ep, 1), []);
+  }
+  assert.equal(regretSeries(load("ucb"), 0, true).reference, null);           // nothing yet: no warning
+});
+
+test("command that computes π*", () => {
+  const ep = load("ucb");
+  assert.equal(referenceCommand(ep), "uv run python scripts/run_episode.py --config configs/scenarios/minimal_1sat.yaml --seed 0 --rounds 4 --learner ucb_window --reference");
+  ep.source = "live";
+  assert.match(referenceCommand(ep), /--policy known_theta$/);
+  assert.match(referenceCommand(load("greedy")), /--policy greedy --reference$/);
 });
 
 test("numbers as text", () => {

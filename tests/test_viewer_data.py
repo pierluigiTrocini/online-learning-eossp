@@ -11,7 +11,7 @@ import pytest
 from closed_loop import TS, UCB, scenario
 
 from eosol.core.cells import CellGrid
-from eosol.logging.episode_log import LogSink
+from eosol.logging.episode_log import LogSink, read_log
 from eosol.sim.episode import run_episode
 
 ROOT = Path(__file__).parents[1]
@@ -20,14 +20,18 @@ NODE = shutil.which("node")
 
 @pytest.fixture(scope="module")
 def data(tmp_path_factory):
-    """Logs of three episodes, and what the viewer must show."""
+    """Logs of four episodes, and what the viewer must show."""
     folder = tmp_path_factory.mktemp("viewer")
-    for name, policy in (("ucb", UCB), ("ts", TS), ("greedy", "greedy")):
-        run_episode(scenario(), LogSink(folder / name), policy=policy, references=folder / "reference")
+    regret = {}
+    for name, policy in (("ucb", UCB), ("greedy", "greedy"), ("pi", "known_theta"), ("ts", TS)):  # π* before the last one only
+        regret[name] = run_episode(scenario(), LogSink(folder / name), policy=policy, references=folder / "reference")["regret"]
+    theta = [r["theta"] for r in read_log(folder / "ucb")["theta"]]
+    changes = [t for t in range(2, 5) if theta[t - 1] != theta[t - 2]]
+    assert changes
     rng = np.random.default_rng(0)
     points = [(g, float(a), float(b)) for g in (30.0, 45.0) for a, b in zip(rng.uniform(-90, 90, 40), rng.uniform(-180, 180, 40))]
     points += [(30.0, -90.0, -180.0), (30.0, 0.0, 0.0), (30.0, 89.999, 179.999)]
-    (folder / "expected.json").write_text(json.dumps(dict(cells=[(g, a, b, int(CellGrid(g).cell_of(a, b))) for g, a, b in points])))
+    (folder / "expected.json").write_text(json.dumps(dict(cells=[(g, a, b, int(CellGrid(g).cell_of(a, b))) for g, a, b in points], regret=regret, changes=changes)))
     return folder
 
 

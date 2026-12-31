@@ -51,7 +51,7 @@ export function exportMap(view, ep, t) {
 }
 
 /** Charts side by side with their titles, plus caption band. */
-export function exportCharts(charts, ep, t) {
+export function exportCharts(charts, ep, t, what = "charts") {
   const plots = charts.plots; if (!plots.length) return;
   const cvs = plots.map(p => p.ctx.canvas), s = cvs[0].width / plots[0].width;
   const gap = 16 * s, title = 22 * s;
@@ -65,5 +65,5 @@ export function exportCharts(charts, ep, t) {
     c.drawImage(cv, x, title + gap / 2); x += cv.width + gap;
   });
   drawCaption(c, ep, t, out.width, out.height - 64 * s, s);
-  download(out, slug(ep, t, "charts"));
+  download(out, slug(ep, t, what));
 }

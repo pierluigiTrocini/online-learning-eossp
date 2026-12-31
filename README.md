@@ -67,7 +67,8 @@ When a learner decides, the viewer also shows what it learns, in replay and live
 
 - the clear-sky probability of every cell as the learner estimates it, the true one, which it never sees, and the error. Cells it has not observed are hatched;
 - for a cell, clicked on the map or given by its number: outcomes in the window, estimate, uncertainty interval and their history;
-- for every task of the plan, how much of its score comes from the estimate and how much from the bonus, and whether it is an exploration.
+- for every task of the plan, how much of its score comes from the estimate and how much from the bonus, and whether it is an exploration;
+- the regret per round and the trajectory regret, by orbit or cumulated, with the changes of θ and the emergency rounds. The second one needs `--reference`: without it the viewer shows the command to run.
 
 ## Installation and quick start
 

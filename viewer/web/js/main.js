@@ -14,6 +14,7 @@ import { exportCharts, exportMap } from "./ui/export.js";
 import { LearnerPanel } from "./ui/learner.js";
 import { EventLog, bindLogKeyboard } from "./ui/log.js";
 import { LayersPanel } from "./ui/layers.js";
+import { RegretPanel } from "./ui/regret.js";
 import { SatCard } from "./ui/satcard.js";
 import { Timeline, fmtT } from "./ui/timeline.js";
 import { Globe3D } from "./views/globe3d.js";
@@ -99,6 +100,7 @@ const log = new EventLog($("log"), seekEvent);
 const charts = new Charts($("charts"), t => seekTo(t));
 const seekRound = r => S.ep?.period && seekTo((r - 1) * S.ep.period + 1);   // just after the plan of the round
 const learner = new LearnerPanel($("learner"), { onCell: k => selectCell(k), onRound: seekRound });
+const regret = new RegretPanel($("regret"), seekRound);
 function selectCell(k) { S.cell = k; writeHash(); touch(); }
 
 // bottom dock: tabs (event log | charts) and collapse
@@ -108,7 +110,7 @@ function showPane(name) {
   dock.pane = name;
   for (const x of tabs) { const on = x.dataset.pane === name; x.classList.toggle("on", on); x.setAttribute("aria-selected", String(on)); $(x.dataset.pane).hidden = !on; }
   if (!dock.open) toggleDock();
-  charts.resize(); learner.resize(); touch();
+  charts.resize(); learner.resize(); regret.resize(); touch();
 }
 for (const b of tabs) b.addEventListener("click", () => showPane(b.dataset.pane));
 function toggleDock() {
@@ -170,7 +172,7 @@ function setEpisode(ep, t = 0) {
   const keepSel = S.ep && S.sel >= 0 && ep.satIndex.has(S.ep.sats[S.sel]?.name) ? ep.satIndex.get(S.ep.sats[S.sel].name) : -1;
   S.ep = ep; S.t = Math.min(t, ep.duration); S.sel = keepSel; setPlaying(false);
   if (keepSel < 0) layers.set("follow", false);
-  timeline.setEpisode(ep); log.setEpisode(ep); charts.setEpisode(ep); learner.setEpisode(ep); fillEpisode(ep);
+  timeline.setEpisode(ep); log.setEpisode(ep); charts.setEpisode(ep); learner.setEpisode(ep); regret.setEpisode(ep); fillEpisode(ep);
   layers.setEstimates(ep.source === "live" || ep.learning.hasEstimates);   // live: the rows are still to come
   writeHash(); touch();
 }
@@ -283,6 +285,7 @@ $("zoom-out").addEventListener("click", () => { view.zoomAt(1 / 1.5, view.W / 2,
 $("zoom-reset").addEventListener("click", () => { layers.set("follow", false); view.reset(); touch(); });
 $("export-map").addEventListener("click", () => { if (!S.ep) return; frame(performance.now(), true); exportMap(view, S.ep, S.t); });
 document.querySelector("#charts .export-charts").addEventListener("click", () => S.ep && exportCharts(charts, S.ep, S.t));
+document.querySelector("#regret .export-regret").addEventListener("click", () => S.ep && exportCharts(regret, S.ep, S.t, "regret"));
 $("help-btn").addEventListener("click", () => $("help-dlg").showModal());
 addEventListener("keydown", e => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName) && e.target.type !== "range") return;
@@ -327,6 +330,7 @@ function frame(now, once = false) {                     // once: synchronous red
     if (dock.open && dock.pane === "log") log.render(S.t, !S.playing);
     charts.update(S.t, S.sel, dock.open && dock.pane === "charts");
     learner.update(S.t, S.cell, dock.open && dock.pane === "learner");
+    regret.update(S.t, dock.open && dock.pane === "regret");
     const hit = view.hits.find(h => h.k === S.sel && h.x >= 0 && h.x <= view.W);
     if (follow && opts.card && hit) card.show(S.ep, S.sel, S.t, cache.state[S.sel], cache.activity[S.sel], hit);
     else card.hide();

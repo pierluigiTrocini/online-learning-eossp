@@ -46,7 +46,7 @@ export class LearnerPanel {
       ...this._size(),
       cursor: { drag: { x: false, y: false }, points: { size: 6 } },
       scales: { x: { time: false, range: () => [0.5, (this.ep.nRounds ?? 1) + 0.5] }, y: { range: [-0.03, 1.03] } },
-      axes: [{ ...axis, incrs: [1, 2, 5, 10, 20, 50] }, { ...axis, size: 48, values: (u, v) => v.map(x => (x < 0 || x > 1 ? "" : percent(x))) }],
+      axes: [{ ...axis, size: 28, incrs: [1, 2, 5, 10, 20, 50] }, { ...axis, size: 48, values: (u, v) => v.map(x => (x < 0 || x > 1 ? "" : percent(x))) }],
       series: [
         { label: "round" },
         line("high", "transparent", { paths: step }), line("low", "transparent", { paths: step }),

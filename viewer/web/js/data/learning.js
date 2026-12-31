@@ -100,3 +100,34 @@ export function choicesOf(ep, round) {
   rows.sort((a, b) => b.score - a.score || (a.task < b.task ? -1 : 1));
   return { imposed: ep.learning.emergencies.has(round), rows };
 }
+
+/** Rounds in which θ changed suddenly (A11), up to `round`. Empty when θ drifts: it changes in every round. */
+export function thetaChanges(ep, round) {
+  const sc = ep.meta.scenario ?? {}, out = [];
+  if (!sc.features?.nonstationarity || sc.nonstationarity?.theta !== "piecewise") return out;
+  for (let t = 2; t <= round; t++) {
+    const a = ep.theta.get(t - 1), b = ep.theta.get(t);
+    if (a && b && a.some((x, c) => x !== b[c])) out.push(t);
+  }
+  return out;
+}
+
+/** The two regrets up to `round`, one value per round or cumulated. The rounds of the emergency channel do
+ *  not count: they add 0. `trajectory` is null everywhere when the log has no episode of π* to compare with;
+ *  `reference` is then false, or null while no round of the learner is there yet. */
+export function regretSeries(ep, round, cumulative) {
+  const rows = []; for (let t = 1; t <= round; t++) if (ep.learning.regret.has(t)) rows.push(ep.learning.regret.get(t));
+  const mine = rows.filter(r => r.controlled), reference = mine.length ? mine.every(r => r.trajectory_regret !== null) : null;
+  const column = key => { let sum = 0; return rows.map(r => (sum = cumulative ? sum + r[key] : r[key])); };
+  return {
+    t: rows.map(r => r.t), perRound: column("per_round_regret"), trajectory: reference ? column("trajectory_regret") : rows.map(() => null),
+    reference, emergencies: rows.filter(r => !r.controlled).map(r => r.t), changes: thetaChanges(ep, round),
+  };
+}
+
+/** Command that computes π* for this episode. In live only π* runs: the episode is then restarted. */
+export function referenceCommand(ep) {
+  const m = ep.meta, base = `uv run python scripts/run_episode.py --config configs/scenarios/${m.scenario?.name}.yaml --seed ${m.seed} --rounds ${ep.nRounds}`;
+  if (ep.source === "live") return `${base} --policy known_theta`;
+  return `${base} ${m.learner && m.learner.kind !== "known_theta" ? "--learner" : "--policy"} ${m.policy} --reference`;
+}
