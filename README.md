@@ -41,7 +41,7 @@ A bridge extracts abstract instances (tasks, geometry, requests, budgets) from B
 │   ├── provenance.py  # git commit and package versions of a result
 │   ├── seeding.py     # SeedManager: independent random streams derived from one seed
 │   └── geometry.py
-├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests), walker_4sat_full
+├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests), walker_4sat_full, skysat_learning_6sat (demonstration of the learning)
 ├── configs/online/    # abstract experiments
 ├── scripts/           # run_online.py, compare_in_flight.py, run_episode.py, extract_instances.py, validate_plans.py, compare_levels.py, check_episode.py, calibrate_slew.py, benchmark_oracle.py, build_basemap.py
 ├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
