@@ -26,6 +26,8 @@ def main() -> None:
     who.add_argument("--policy", choices=["greedy", "random", "known_theta"], default="greedy", help="known_theta is π*")
     who.add_argument("--learner", default=None, help="label of a learner of --learners-from")
     p.add_argument("--learners-from", type=Path, default=Path("configs/online/wide_stationary.yaml"), help="abstract experiment that describes the learners")
+    p.add_argument("--load-state", type=Path, default=None, help="start from what a learner knew at the end of another episode")
+    p.add_argument("--save-state", type=Path, default=None, help="file for what the learner knows at the end")
     p.add_argument("--rounds", type=int, default=None, help="override horizon.n_rounds")
     p.add_argument("--out", type=Path, default=None, help="run folder (default: runs/<name>-s<seed>-<policy>)")
     args = p.parse_args()
@@ -39,7 +41,7 @@ def main() -> None:
         cfg = cfg.model_copy(update={"horizon": cfg.horizon.model_copy(update={"n_rounds": args.rounds})})
     out = args.out or Path("runs") / f"{cfg.name}-s{cfg.seed}-{policy_label(policy)}"
     vizard_dir = out.parent / f"{out.name}-vizard" if cfg.viz.vizard else None
-    summary = run_episode(cfg, LogSink(out), policy=policy, vizard_dir=vizard_dir)
+    summary = run_episode(cfg, LogSink(out), policy=policy, vizard_dir=vizard_dir, load_from=args.load_state, save_to=args.save_state)
     print(json.dumps(summary, indent=2))
     print(f"log: {out}")
 

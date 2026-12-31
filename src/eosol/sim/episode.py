@@ -21,6 +21,7 @@ from eosol.core.theta import make_theta
 from eosol.logging.events import EventSink
 from eosol.policies.demo import make_policy
 from eosol.policies.plans import DEMOS, PolicySpec, check_policy, make_plan_policy, policy_label
+from eosol.policies.state import load_state, save_state
 from eosol.seeding import SeedManager
 from eosol.sim.builder import build_env
 from eosol.sim.recorder import EpisodeRecorder, EpisodeStopped, StepLoop
@@ -43,6 +44,8 @@ def run_episode(
     seed_overrides: dict[str, int] | None = None,
     vizard_dir: str | Path | None = None,
     on_step: Callable[[float], None] | None = None,
+    load_from: str | Path | None = None,
+    save_to: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run one episode of ``cfg`` with seed ``cfg.seed`` and return the summary.
 
@@ -56,6 +59,9 @@ def run_episode(
         on_step: Called after every simulator step with the simulated time [s], once the
             step's rows have been emitted. It may block (pacing, pause) but must not touch
             the environment; raising :class:`EpisodeStopped` ends the episode cleanly.
+        load_from: State from which the learner starts (:mod:`eosol.policies.state`).
+        save_to: File for the state of the learner at the end. The outcomes still in flight
+            are not in it.
     """
     check_policy(policy, cfg)
     t_wall0 = time.perf_counter()
@@ -65,8 +71,13 @@ def run_episode(
     outcomes, oracle, label = make_outcomes(cfg, seeds) if cfg.features.ground_reward else None, GreedySpec(), policy_label(policy)
     learner = None if policy in DEMOS else {"kind": policy} if isinstance(policy, str) else policy.model_dump(mode="json")
     actor = make_plan_policy(policy, cfg, seeds, outcomes, oracle) if joint else make_policy(policy, seeds.generator("policy"), cfg.satellite.n_ahead_image)
+    warm_start = None
+    if load_from is not None or save_to is not None:
+        if not joint or not hasattr(actor.learner, "state_dict"):  # before the simulation, not after it
+            raise ValueError(f"policy {label!r} has no state to save or load: it does not learn")
+        warm_start = load_state(load_from, actor, cfg) if load_from is not None else None
     recorder = EpisodeRecorder(cfg, built, sink)
-    recorder.start(seeds, label, learner=learner, oracle=oracle.model_dump(mode="json") if joint else None)
+    recorder.start(seeds, label, learner=learner, oracle=oracle.model_dump(mode="json") if joint else None, warm_start=warm_start)
     built.env.reset(seed=seeds.bsk_seed)
     catalog = TaskCatalog(cfg, built) if cfg.features.cells else None
     t_wall_reset = time.perf_counter()
@@ -90,6 +101,8 @@ def run_episode(
         loop.begin()
         loop.advance(actor, built.time_limit_s)
 
+    if save_to is not None:
+        save_state(save_to, actor, cfg, env.t + 1)
     summary = recorder.finish(loop.sim_time, loop.stopped)
     if joint:
         summary.update(n_planned=env.n_planned, n_executed=env.n_executed)
