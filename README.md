@@ -17,7 +17,7 @@ The project produces two things:
    - regret is measured against the policy that knows the true parameters (π*).
 2. **A framework** to implement, test and compare those algorithms on reproducible scenarios.
 
-**Current status:** the simulator layer, the web viewer, the abstract layer and the bridge between them are working. The abstract layer has synthetic and extracted instances, greedy and exact oracles, online environment, reference and test learners, regret, α-regret and clairvoyant bound. The simulator executes joint plans, computes the reward on the ground after the downlink and supports non-stationary clouds, priorities and energy budgets, and an emergency channel outside the learner. The bridge extracts abstract instances from a scenario and executes abstract plans in BSK-RL. The learners are a combinatorial UCB and Thompson Sampling, both with a sliding window; they do not run in the simulator yet.
+**Current status:** the simulator layer, the web viewer, the abstract layer and the bridge between them are working. The abstract layer has synthetic and extracted instances, greedy and exact oracles, online environment, reference and test learners, regret, α-regret and clairvoyant bound. The simulator executes joint plans, computes the reward on the ground after the downlink and supports non-stationary clouds, priorities and energy budgets, and an emergency channel outside the learner. The bridge extracts abstract instances from a scenario and executes abstract plans in BSK-RL. The learners are a combinatorial UCB and Thompson Sampling, both with a sliding window: the same objects run in the abstract layer and inside the simulator.
 
 ## Architecture
 
@@ -43,7 +43,7 @@ A bridge extracts abstract instances (tasks, geometry, requests, budgets) from B
 │   └── geometry.py
 ├── configs/scenarios/ # skysat_ref_13sat, skysat_dev_6sat, minimal_1sat, walker_4sat (regression tests), walker_4sat_full
 ├── configs/online/    # abstract experiments
-├── scripts/           # run_online.py, compare_in_flight.py, run_episode.py, extract_instances.py, validate_plans.py, check_episode.py, calibrate_slew.py, benchmark_oracle.py, build_basemap.py
+├── scripts/           # run_online.py, compare_in_flight.py, run_episode.py, extract_instances.py, validate_plans.py, compare_levels.py, check_episode.py, calibrate_slew.py, benchmark_oracle.py, build_basemap.py
 ├── viewer/            # static web viewer (2D map, 3D globe, timeline, charts) served by nginx
 ├── external/bsk_rl/   # BSK-RL git submodule, pinned at tag v1.3.12 (not modified)
 ├── runs/              # episode logs
@@ -175,6 +175,18 @@ The plans of an abstract episode can then be executed in BSK-RL, to count how ma
 
 ```bash
 uv run python scripts/validate_plans.py --instances outputs/instances/skysat_dev_6sat --learner ucb_window
+```
+
+A learner can also decide inside the simulator and learn from what reaches the ground:
+
+```bash
+uv run python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.yaml --learner ucb_window --reference
+```
+
+`compare_levels.py` repeats that episode in the abstract level, with the delays measured in the simulator. The plans must be the same until a planned task is lost:
+
+```bash
+uv run python scripts/compare_levels.py runs/skysat_dev_6sat-s0-ucb_window
 ```
 
 A learning problem needs competition: `extract_instances.py` prints the ratio between visible targets and image capacity, and the runner warns when it is below 3. In a scenario, `arrivals: {per_round: N, lifetime_rounds: L}` replaces the fixed catalogue with a steady flow of N requests per round. The options `--arrivals-per-round N --lifetime-rounds L` of `extract_instances.py` do the same without another scenario file.
