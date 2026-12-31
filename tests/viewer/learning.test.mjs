@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { cellHistory, cellMap, cellOf, intervalMeaning, learnerText, percent, shownRound, signed } from "../../viewer/web/js/data/learning.js";
+import { cellHistory, cellMap, cellOf, choicesOf, intervalMeaning, learnerText, percent, shownRound, signed } from "../../viewer/web/js/data/learning.js";
 import { Episode, TABLES } from "../../viewer/web/js/data/store.js";
 
 const DATA = process.env.EOSOL_VIEWER_DATA;
@@ -76,6 +76,29 @@ test("history of a cell stops at the round shown", () => {
   }
   assert.equal(learnerText({ kind: "ucb", window: 40, xi: 0.1 }), "UCB, W = 40, ξ = 0.1");
   assert.equal(learnerText({ kind: "thompson", window: null }), "Thompson sampling, W = ∞");
+});
+
+test("the two parts of a score", () => {
+  for (const run of ["ucb", "ts", "greedy"]) {
+    const ep = load(run);
+    assert.deepEqual(choicesOf(ep, 2), { imposed: true, rows: [] });       // round of the emergency channel
+    let explored = 0, unseen = 0;
+    for (const round of [1, 3, 4]) {
+      const log = new Map(rowsOf(run, "choices").filter(r => r.t === round).map(r => [r.task_id, r])), { imposed, rows } = choicesOf(ep, round);
+      assert.equal(imposed, false); assert.equal(rows.length, log.size); assert.ok(rows.length > 0);
+      rows.forEach((r, i) => {
+        const x = log.get(r.task);
+        assert.equal(`${r.sat}|${r.target}`, r.task.split("|").slice(0, 2).join("|")); assert.equal(r.score, x.score); assert.equal(r.cell, x.cell_id);
+        if (i) assert.ok(rows[i - 1].score >= r.score);
+        if (run === "greedy") { assert.deepEqual([r.estimated, r.bonus, r.exploration], [null, null, false]); return; }
+        near(r.estimated + r.bonus, r.score, 1e-9);
+        if (x.estimate === null) { unseen++; assert.equal(r.estimated, 0); assert.ok(r.exploration); }
+        else { near(r.estimated, x.weight * x.estimate, 1e-9); near(r.bonus, x.weight * x.bonus, 5e-6); }
+        assert.equal(r.exploration, x.exploration); explored += r.exploration;
+      });
+    }
+    if (run === "ucb") assert.ok(explored > 0 && unseen > 0);
+  }
 });
 
 test("numbers as text", () => {

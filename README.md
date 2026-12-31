@@ -66,7 +66,8 @@ Replay of a `walker_4sat` episode (4 satellites, greedy policy): ground tracks, 
 When a learner decides, the viewer also shows what it learns, in replay and live:
 
 - the clear-sky probability of every cell as the learner estimates it, the true one, which it never sees, and the error. Cells it has not observed are hatched;
-- for a cell, clicked on the map or given by its number: outcomes in the window, estimate, uncertainty interval and their history.
+- for a cell, clicked on the map or given by its number: outcomes in the window, estimate, uncertainty interval and their history;
+- for every task of the plan, how much of its score comes from the estimate and how much from the bonus, and whether it is an exploration.
 
 ## Installation and quick start
 

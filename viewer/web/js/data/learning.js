@@ -87,3 +87,16 @@ export function learnerText(learner) {
   if (learner.kind === "thompson") return `Thompson sampling, ${w}`;
   return learner.kind === "known_theta" ? "π*: knows θ" : learner.kind;
 }
+
+/** Tasks planned in a round, best score first, each with the two parts of its score:
+ *  weight × estimate and weight × bonus. A class never observed has no estimate, so its whole score is
+ *  optimism. `estimated` is null for a policy without estimates. `imposed`: round of the emergency channel. */
+export function choicesOf(ep, round) {
+  const rows = (ep.learning.choices.get(round) ?? []).map(r => {
+    const [sat, target] = r.task_id.split("|"), plain = r.exploration === null;
+    const estimated = plain ? null : r.estimate === null ? 0 : r.weight * r.estimate;
+    return { task: r.task_id, sat, target, cell: r.cell_id, weight: r.weight, score: r.score, estimated, bonus: plain ? null : r.score - estimated, observed: r.estimate !== null, exploration: r.exploration === true };
+  });
+  rows.sort((a, b) => b.score - a.score || (a.task < b.task ? -1 : 1));
+  return { imposed: ep.learning.emergencies.has(round), rows };
+}

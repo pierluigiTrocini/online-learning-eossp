@@ -69,6 +69,7 @@ class EpisodeRecorder:
         self.sats = {s.name: s for s in built.env.satellites}
         self.open_image: dict[str, dict[str, Any]] = {}  # sat -> Image action waiting for its outcome
         self._window_t1: dict[tuple, float] = {}  # (sat, type, object, t0) -> last emitted t1
+        self._windows_seen: dict[str, tuple] = {}  # sat -> state of its windows when they were last read
         self._acquired: set[str] = set()
         self.n_steps = self.n_acq = self.n_dup = 0
         self.downlinked_bits = 0.0
@@ -125,8 +126,16 @@ class EpisodeRecorder:
 
     def windows(self) -> None:
         """Emit access windows computed so far; a window extended by BSK-RL is emitted again
-        with the same (sat, type, object, t0) and a larger t1 (the reader keeps the last)."""
+        with the same (sat, type, object, t0) and a larger t1 (the reader keeps the last).
+
+        BSK-RL only changes them when it computes further ahead: nothing to read otherwise. With
+        thousands of requests this scan at every step took most of the time of an episode.
+        """
         for name, sat in self.sats.items():
+            state = (sat.window_calculation_time, len(sat.opportunities))
+            if self._windows_seen.get(name) == state:
+                continue
+            self._windows_seen[name] = state
             for opp in sat.opportunities:
                 w0, w1 = (float(x) for x in opp["window"])
                 if w0 >= self.built.time_limit_s:
