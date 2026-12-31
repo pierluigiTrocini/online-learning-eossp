@@ -53,4 +53,6 @@ export class LiveClient {
   scenario(body) { return json("/scenario", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
   config() { return json("/config"); }
   scenarios() { return json("/scenarios"); }
+  learners() { return json("/learners"); }
+  states() { return json("/states"); }
 }

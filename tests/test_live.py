@@ -9,13 +9,13 @@ import urllib.error
 from pathlib import Path
 
 import pytest
-from closed_loop import UCB, scenario
+from closed_loop import TS, UCB, scenario
 
 from eosol.config import load_config
 from eosol.live.hub import LiveHub
 from eosol.live.server import make_server
 from eosol.logging.episode_log import LogSink, read_log
-from eosol.logging.events import NOT_STREAMED
+from eosol.logging.events import NOT_STREAMED, EventSink
 from eosol.sim.episode import run_episode
 
 SCEN = Path(__file__).parents[1] / "configs" / "scenarios"
@@ -31,7 +31,7 @@ class Live:
 
     def __init__(self, tmp: Path, **hub_kw) -> None:
         self.hub = LiveHub(_cfg(), runs_root=tmp, **hub_kw)
-        self.server = make_server(self.hub, "127.0.0.1", 0)
+        self.server = make_server(self.hub, "127.0.0.1", 0, learners=[UCB, TS])
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.hub.start()
@@ -204,3 +204,37 @@ def test_live_learner(live, tmp_path):
     assert live.hub.wait_episode(3) and live.get("/status")["policy"] == "ucb_window"
     code, answer = live.post("/scenario", {"name": "minimal_1sat"})  # the learner would stay, but it cannot run there
     assert code == 400 and "joint_plan" in answer["errors"][0]
+
+
+def test_initial_state(live, tmp_path):
+    """The states of runs/states/ are listed and loaded; a wrong one leaves the running episode alone."""
+    assert live.hub.wait_episode(1)
+    assert live.get("/learners") == [UCB.model_dump(), TS.model_dump()] and live.get("/states") == []
+    cfg, folder = scenario(rounds=2), tmp_path / "states"
+    run_episode(cfg, EventSink(), policy=UCB, save_to=folder / "ucb.json")
+    run_episode(cfg, EventSink(), policy=TS, save_to=folder / "ts.json")
+    (folder / "other.json").write_text("{}")
+    (folder / "broken.json").write_text("{")
+    (tmp_path / "outside.json").write_text((folder / "ucb.json").read_text())
+    states = {x["name"]: x for x in live.get("/states")}
+    assert list(states) == ["ts.json", "ucb.json"]
+    assert states["ucb.json"] == dict(name="ucb.json", kind="ucb", label="ucb_window", window=40, xi=0.1, scenario="minimal_1sat", seed=0, rounds=2, gamma_deg=30)
+    assert states["ts.json"]["kind"] == "thompson" and states["ts.json"]["xi"] is None
+
+    body = dict(config=cfg.model_dump(mode="json"), policy=UCB.model_dump())
+    for bad in ("ts.json", "missing.json", "other.json", "../outside.json", str(tmp_path / "outside.json"), "", 3, ["ucb.json"], {"a": 1}):
+        code, answer = live.post("/scenario", {**body, "load_state": bad})
+        assert code == 400 and answer["errors"], bad
+    assert live.post("/scenario", {**body, "policy": "known_theta", "load_state": "ucb.json"})[0] == 400
+    time.sleep(0.4)
+    assert live.get("/status")["episode_id"] == 1
+
+    assert live.post("/scenario", {**body, "load_state": "ucb.json"})[0] == 200
+    assert live.hub.wait_episode(2)
+    st = live.get("/status")
+    meta = read_log(st["run_dir"])["meta"]
+    assert (st["load_state"], st["learner"], st["error"]) == ("ucb.json", UCB.model_dump(), None)
+    assert (meta["warm_start"]["scenario"], meta["warm_start"]["rounds"]) == ("minimal_1sat", 2)
+    assert live.post("/control", {"action": "restart"})[0] == 200  # nothing said about the state: from nothing
+    assert live.hub.wait_episode(3) and live.get("/status")["load_state"] is None
+    assert read_log(live.get("/status")["run_dir"])["meta"]["warm_start"] is None

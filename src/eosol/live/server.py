@@ -7,14 +7,18 @@ Standard library only. Endpoints:
     GET  /status     current state (JSON)
     GET  /config     scenario in use (JSON)
     GET  /scenarios  names of configs/scenarios/*.yaml
+    GET  /learners   descriptions of the learners of --learners-from
+    GET  /states     initial states: the files of runs/states/ (run_episode.py --save-state)
     POST /control    {"action": "pause" | "resume"}
                      {"action": "speed", "speed": <sim seconds per real second> | "max"}
-                     {"action": "restart", "seed"?: int, "policy"?: <policy>}
-    POST /scenario   {"name": "<scenario>"} or {"config": {...}}, optional "policy";
+                     {"action": "restart", "seed"?: int, "policy"?: <policy>, "load_state"?: <name>}
+    POST /scenario   {"name": "<scenario>"} or {"config": {...}}, optional "policy" and
+                     "load_state";
                      400 with the validation errors (the running episode is untouched).
 
 A <policy> is "greedy", "random", "known_theta" (π*) or the description of a learner, such as
 {"kind": "ucb", "label": "ucb_window", "window": 40, "xi": 0.1}. Without it the current one stays.
+"load_state" is a name of /states; without it the learner starts from nothing.
 
 Usage:
     uv run python -m eosol.live.server --config configs/scenarios/walker_4sat.yaml --speed 60
@@ -25,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import queue
+from collections.abc import Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -33,6 +38,7 @@ import yaml
 from pydantic import ValidationError
 
 from eosol.config import ScenarioConfig, load_config
+from eosol.config.models import LearnerSpec
 from eosol.live.hub import LiveHub
 from eosol.online.config import load_online_config
 from eosol.policies.plans import PolicySpec, parse_policy, policy_label
@@ -51,11 +57,11 @@ def scenario_names(directory: Path = SCENARIOS_DIR) -> list[str]:
     return sorted(p.stem for p in directory.glob("*.yaml"))
 
 
-def parse_scenario_request(msg: Any, directory: Path = SCENARIOS_DIR) -> tuple[ScenarioConfig, PolicySpec | None]:
+def parse_scenario_request(msg: Any, directory: Path = SCENARIOS_DIR) -> tuple[ScenarioConfig, PolicySpec | None, str | None]:
     """Validate a POST /scenario body. Raises ValueError (with a list of errors in args[1])."""
     if not isinstance(msg, dict):
         raise ValueError("invalid scenario", ["body must be a JSON object with 'name' or 'config'"])
-    unknown = sorted(set(msg) - {"name", "config", "policy"})
+    unknown = sorted(set(msg) - {"name", "config", "policy", "load_state"})
     if unknown:
         raise ValueError("invalid scenario", [f"unknown key: {k}" for k in unknown])
     if ("name" in msg) == ("config" in msg):
@@ -70,15 +76,15 @@ def parse_scenario_request(msg: Any, directory: Path = SCENARIOS_DIR) -> tuple[S
         if "name" in msg:
             if msg["name"] not in scenario_names(directory):
                 raise ValueError("invalid scenario", [f"unknown scenario {msg['name']!r}; known: {scenario_names(directory)}"])
-            return load_config(directory / f"{msg['name']}.yaml"), policy
-        return ScenarioConfig.model_validate(msg["config"]), policy
+            return load_config(directory / f"{msg['name']}.yaml"), policy, msg.get("load_state")
+        return ScenarioConfig.model_validate(msg["config"]), policy, msg.get("load_state")
     except ValidationError as e:
         raise ValueError("invalid scenario", validation_errors(e)) from None
     except yaml.YAMLError as e:
         raise ValueError("invalid scenario", [f"YAML error: {e}"]) from None
 
 
-def make_handler(hub: LiveHub, scenarios_dir: Path = SCENARIOS_DIR) -> type[BaseHTTPRequestHandler]:
+def make_handler(hub: LiveHub, scenarios_dir: Path = SCENARIOS_DIR, learners: Sequence[LearnerSpec] = ()) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -103,6 +109,10 @@ def make_handler(hub: LiveHub, scenarios_dir: Path = SCENARIOS_DIR) -> type[Base
                     return self._send(200, hub.cfg.model_dump(mode="json"))
             if path == "/scenarios":
                 return self._send(200, scenario_names(scenarios_dir))
+            if path == "/learners":
+                return self._send(200, [x.model_dump(mode="json") for x in learners])
+            if path == "/states":
+                return self._send(200, hub.states())
             if path != "/stream":
                 return self._send(404, {"error": "not found"})
             self.send_response(200)
@@ -142,8 +152,7 @@ def make_handler(hub: LiveHub, scenarios_dir: Path = SCENARIOS_DIR) -> type[Base
                     if not isinstance(msg, dict):
                         raise ValueError("body must be a JSON object")
                     return self._send(200, hub.control(msg))
-                cfg, policy = parse_scenario_request(msg, scenarios_dir)
-                return self._send(200, hub.load_scenario(cfg, policy))
+                return self._send(200, hub.load_scenario(*parse_scenario_request(msg, scenarios_dir)))
             except ValidationError as e:  # before ValueError, its base class
                 return self._send(400, {"error": "invalid policy", "errors": validation_errors(e)})
             except ValueError as e:
@@ -153,8 +162,8 @@ def make_handler(hub: LiveHub, scenarios_dir: Path = SCENARIOS_DIR) -> type[Base
     return Handler
 
 
-def make_server(hub: LiveHub, host: str = "0.0.0.0", port: int = 8081, scenarios_dir: Path = SCENARIOS_DIR) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((host, port), make_handler(hub, scenarios_dir))
+def make_server(hub: LiveHub, host: str = "0.0.0.0", port: int = 8081, scenarios_dir: Path = SCENARIOS_DIR, learners: Sequence[LearnerSpec] = ()) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((host, port), make_handler(hub, scenarios_dir, learners))
     server.daemon_threads = True
     return server
 
@@ -175,10 +184,11 @@ def main() -> None:
     a = ap.parse_args()
     cfg = load_config(a.config, seed=a.seed)
     speed = None if a.speed == "max" else float(a.speed)
-    policy = a.policy if a.learner is None else load_online_config(a.learners_from).learner(a.learner)
+    source = load_online_config(a.learners_from)
+    policy = a.policy if a.learner is None else source.learner(a.learner)
     hub = LiveHub(cfg, policy=policy, speed=speed, paused=a.paused, runs_root=a.runs)
     hub.start()
-    server = make_server(hub, a.host, a.port)
+    server = make_server(hub, a.host, a.port, learners=source.learners)
     print(f"eosol live: {cfg.name}, seed {cfg.seed}, policy {policy_label(policy)}, speed {a.speed}, http://{a.host}:{a.port}/stream", flush=True)
     try:
         server.serve_forever()

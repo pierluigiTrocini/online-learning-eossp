@@ -1,11 +1,14 @@
-// Live scenario editor: preset loader, restart with seed/policy, JSON config with real-time syntax
+// Live scenario editor: preset loader, restart with seed, policy and initial state, JSON config with real-time syntax
 // check and an explicit "Apply" (the simulation is never restarted while typing). Server-side
 // validation errors (pydantic) are listed under the editor; on error the running episode is untouched.
+
+import { PolicyForm } from "./policyform.js";
 
 export class ScenarioEditor {
   constructor(dlg, live, onInfo) {
     this.dlg = dlg; this.live = live; this.onInfo = onInfo; this.applied = "";
     this.q = s => dlg.querySelector(s);
+    this.who = new PolicyForm(this.q("#sd-who"));
     this.q("#sd-json").addEventListener("input", () => this.check());
     this.q("#sd-apply").addEventListener("click", () => this.apply());
     this.q("#sd-load").addEventListener("click", () => this.loadPreset());
@@ -14,13 +17,13 @@ export class ScenarioEditor {
 
   async open() {
     this.errors([]);
-    const [cfg, names] = await Promise.all([this.live.config(), this.live.scenarios()]);
+    const [cfg, names, learners, states] = await Promise.all([this.live.config(), this.live.scenarios(), this.live.learners(), this.live.states()]);
     if (!cfg.ok) { this.errors(["live server not reachable"]); }
     const text = cfg.ok ? JSON.stringify(cfg.body, null, 2) : "";
     this.q("#sd-json").value = text; this.applied = text;
     this.q("#sd-preset").replaceChildren(...(names.ok ? names.body : []).map(n => new Option(n, n)));
     if (cfg.ok) { this.q("#sd-preset").value = cfg.body.name; this.q("#sd-seed").value = cfg.body.seed; }
-    const st = this.live.status; if (st) this.q("#sd-policy").value = st.policy;
+    this.who.set(learners.ok ? learners.body : [], states.ok ? states.body : [], this.live.status);
     this.check();
     this.dlg.showModal();
   }
@@ -54,22 +57,23 @@ export class ScenarioEditor {
     this.dlg.close(); return true;
   }
 
-  /** Policy of the menu, or nothing: a learner given to the server is not in the menu and stays. */
-  policy() { const v = this.q("#sd-policy").value; return v ? { policy: v } : {}; }
+  /** Policy and initial state of the form, or null after showing what is wrong with them. */
+  policy() { try { return this.who.value(); } catch (e) { this.errors([e.message]); return null; } }
 
   apply() {
     if (!this.check()) return;
-    this._post({ config: JSON.parse(this.q("#sd-json").value), ...this.policy() }, "Applied");
+    const who = this.policy(); if (who) this._post({ config: JSON.parse(this.q("#sd-json").value), ...who }, "Applied");
   }
 
-  loadPreset() { this._post({ name: this.q("#sd-preset").value, ...this.policy() }, "Loaded preset"); }
+  loadPreset() { const who = this.policy(); if (who) this._post({ name: this.q("#sd-preset").value, ...who }, "Loaded preset"); }
 
   async restart() {
     this.errors([]);
     const seed = Number(this.q("#sd-seed").value);
     if (!Number.isInteger(seed) || seed < 0) { this.errors(["seed must be a non-negative integer"]); return; }
-    const r = await this.live.control({ action: "restart", seed, ...this.policy() });
+    const who = this.policy(); if (!who) return;
+    const r = await this.live.control({ action: "restart", seed, ...who });
     if (!r.ok) { this.errors((r.body && r.body.errors) || [(r.body && r.body.error) || "restart failed"]); return; }
-    this.onInfo(`Restarted with seed ${seed}, policy ${this.q("#sd-policy").value || "unchanged"}`); this.dlg.close();
+    this.onInfo(`Restarted with seed ${seed}, policy ${who.policy.label ?? who.policy}${who.load_state ? `, starting from ${who.load_state}` : ""}`); this.dlg.close();
   }
 }

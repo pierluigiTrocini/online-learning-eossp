@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import { cellHistory, cellMap, cellOf, choicesOf, intervalMeaning, learnerText, percent, referenceCommand, regretSeries, shownRound, signed, thetaChanges } from "../../viewer/web/js/data/learning.js";
 import { Episode, TABLES } from "../../viewer/web/js/data/store.js";
+import { learnerOf, statesFor } from "../../viewer/web/js/ui/policyform.js";
 
 const DATA = process.env.EOSOL_VIEWER_DATA;
 const read = (...p) => readFileSync(join(DATA, ...p), "utf8");
@@ -123,6 +124,16 @@ test("command that computes π*", () => {
   ep.source = "live";
   assert.match(referenceCommand(ep), /--policy known_theta$/);
   assert.match(referenceCommand(load("greedy")), /--policy greedy --reference$/);
+});
+
+test("learner of the form", () => {
+  const ucb = { kind: "ucb", label: "ucb_window", window: 40, xi: 0.1 }, ts = { kind: "thompson", label: "ts_window", window: 80 };
+  assert.deepEqual(learnerOf(ucb, "40", "0.1"), ucb);                       // untouched: the approved one, with its label
+  assert.deepEqual(learnerOf(ucb, " 20 ", "0.5"), { kind: "ucb", label: "ucb_custom", window: 20, xi: 0.5 });
+  assert.deepEqual(learnerOf(ts, "", ""), { kind: "thompson", label: "thompson_custom", window: null });
+  for (const [w, xi] of [["1.5", "0.1"], ["0", "0.1"], ["-3", "0.1"], ["40", "0"], ["40", ""], ["40", "x"]]) assert.throws(() => learnerOf(ucb, w, xi), /must be/);
+  const states = [{ name: "a", kind: "ucb", window: 40, xi: 0.1 }, { name: "b", kind: "ucb", window: 40, xi: 1.5 }, { name: "c", kind: "thompson", window: 80 }];
+  assert.deepEqual(statesFor(states, ucb).map(s => s.name), ["a"]); assert.deepEqual(statesFor(states, ts).map(s => s.name), ["c"]);
 });
 
 test("numbers as text", () => {

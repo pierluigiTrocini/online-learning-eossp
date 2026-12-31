@@ -95,8 +95,11 @@
     </div>
     <div class="row">
       <label class="field">Seed <input id="sd-seed" type="number" min="0" step="1"></label>
-      <label class="field">Policy <select id="sd-policy"><option value="greedy">greedy</option><option value="random">random</option></select></label>
+    </div>
+    <div class="row" id="sd-who"></div>
+    <div class="row">
       <button type="button" id="sd-restart">Restart episode</button>
+      <span class="muted small">Policy, parameters and initial state apply when the episode restarts.</span>
     </div>
     <label class="field col">Configuration (JSON, validated by the server on Apply)
       <textarea id="sd-json" spellcheck="false" rows="18"></textarea>

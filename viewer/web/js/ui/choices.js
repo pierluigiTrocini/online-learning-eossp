@@ -39,8 +39,9 @@ export class ChoiceList {
 
     const { imposed, rows } = choicesOf(ep, round), shown = rows.filter(r => !sat || r.sat === sat), split = rows.some(r => r.estimated !== null);
     const explored = shown.filter(r => r.exploration).length;
-    this.q(".ch-title").textContent = imposed ? `Round ${round}: plan imposed by the emergency channel` : `Round ${round}: ${shown.length} tasks planned${split ? `, ${explored} to explore` : ""}`;
-    this.q(".ch-legend").hidden = !split;
+    const absent = ep.source === "replay" && !ep.learning.regret.size;      // older log, or no ground reward
+    this.q(".ch-title").textContent = absent ? "This log does not hold the reasons of the choices" : imposed ? `Round ${round}: plan imposed by the emergency channel` : `Round ${round}: ${shown.length} tasks planned${split ? `, ${explored} to explore` : ""}`;
+    this.q(".ch-legend").hidden = !split; this.q(".ch-sat").hidden = absent;
     const widest = Math.max(1e-9, ...rows.map(r => Math.max(r.score, r.estimated ?? 0)));
     this.q(".ch-list").replaceChildren(...shown.map(r => this._row(r, widest)));
   }

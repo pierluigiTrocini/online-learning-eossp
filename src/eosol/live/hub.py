@@ -22,7 +22,9 @@ from eosol.config.models import ScenarioConfig
 from eosol.logging.episode_log import LogSink
 from eosol.logging.events import MultiSink
 from eosol.live.stream_sink import StreamSink
-from eosol.policies.plans import PolicySpec, check_policy, parse_policy, policy_label
+from eosol.policies.plans import DEMOS, PolicySpec, check_policy, make_plan_policy, parse_policy, policy_label
+from eosol.policies.state import list_states, load_state
+from eosol.seeding import SeedManager
 from eosol.sim.episode import EpisodeStopped, run_episode
 
 #: Max messages queued for one subscriber before it is dropped (it reconnects and gets a snapshot).
@@ -43,7 +45,8 @@ class LiveHub:
         policy: Name of a policy, or description of a learner.
         speed: Simulated seconds per real second, or ``None`` for as fast as possible.
         paused: Start paused.
-        runs_root: Folder that receives ``live/<run>/`` logs.
+        runs_root: Folder that receives ``live/<run>/`` logs. The initial states of the learners are
+            the files of its ``states/`` folder, the episodes of π* those of ``reference/``.
     """
 
     def __init__(self, cfg: ScenarioConfig, policy: PolicySpec = "greedy", speed: float | None = 60.0,
@@ -52,6 +55,7 @@ class LiveHub:
         self.cond = threading.Condition()
         self.cfg, self.policy, self.speed, self.paused = cfg, policy, speed, paused
         self.runs_root = Path(runs_root)
+        self.state: str | None = None  # file of ``states/`` from which the learner starts
         self.subs: list[queue.Queue] = []
         self.episode_id = 0
         self.meta: dict | None = None
@@ -61,7 +65,7 @@ class LiveHub:
         self.error: str | None = None
         self.run_dir: Path | None = None
         self.summary: dict | None = None
-        self._pending: dict | None = None  # requested restart: {"cfg", "policy"}
+        self._pending: dict | None = None  # requested restart: {"cfg", "policy", "state"}
         self._shutdown = False
         self._anchor: tuple[float, float, float] | None = None  # (wall, sim, speed)
         self._thread: threading.Thread | None = None
@@ -73,6 +77,8 @@ class LiveHub:
             return dict(
                 episode_id=self.episode_id, paused=self.paused, speed="max" if self.speed is None else self.speed,
                 t=self.t, done=self.done, seed=self.cfg.seed, policy=policy_label(self.policy), scenario=self.cfg.name,
+                learner=None if self.policy in DEMOS else {"kind": self.policy} if isinstance(self.policy, str) else self.policy.model_dump(mode="json"),
+                load_state=self.state,
                 run_dir=str(self.run_dir) if self.run_dir else None, error=self.error,
             )
 
@@ -146,6 +152,21 @@ class LiveHub:
                 self.cond.wait(min(wait, WAIT_SLICE_S))
 
     # ------------------------------------------------------------------ control (HTTP threads)
+    def states(self) -> list[dict[str, Any]]:
+        """Initial states that a learner can load."""
+        return list_states(self.runs_root / "states")
+
+    def _restart(self, cfg: ScenarioConfig, policy: PolicySpec, state: str | None) -> None:
+        """Ask for a new episode, after checking that it can run: on ValueError the current one goes on."""
+        check_policy(policy, cfg)
+        if state is not None:
+            if not isinstance(state, str) or state not in {x["name"] for x in self.states()}:  # a name of the list, never a path
+                raise ValueError(f"unknown initial state {state!r}")
+            if isinstance(policy, str):
+                raise ValueError(f"policy {policy!r} has no state to load: it does not learn")
+            load_state(self.runs_root / "states" / state, make_plan_policy(policy, cfg, SeedManager(cfg.seed)), cfg)
+        self._pending = dict(cfg=cfg, policy=policy, state=state)
+
     def control(self, msg: dict) -> dict[str, Any]:
         """Apply ``{"action": ...}``; raises ValueError on a bad message."""
         act = msg.get("action")
@@ -168,20 +189,20 @@ class LiveHub:
                 policy = parse_policy(msg["policy"]) if "policy" in msg else self.policy
                 if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
                     raise ValueError("seed must be a non-negative integer")
-                check_policy(policy, self.cfg)
-                self._pending = dict(cfg=self.cfg.model_copy(update={"seed": seed}), policy=policy)
+                self._restart(self.cfg.model_copy(update={"seed": seed}), policy, msg.get("load_state"))
             else:
                 raise ValueError(f"unknown action {act!r}")
             self._broadcast_status()
             self.cond.notify_all()
         return self.status()
 
-    def load_scenario(self, cfg: ScenarioConfig, policy: PolicySpec | None = None) -> dict[str, Any]:
-        """Replace the scenario (already validated) and restart the episode with it. Without ``policy`` the current one stays."""
+    def load_scenario(self, cfg: ScenarioConfig, policy: PolicySpec | None = None, state: str | None = None) -> dict[str, Any]:
+        """Replace the scenario (already validated) and restart the episode with it.
+
+        Without ``policy`` the current one stays; without ``state`` the learner starts from nothing.
+        """
         with self.cond:
-            policy = policy or self.policy
-            check_policy(policy, cfg)
-            self._pending = dict(cfg=cfg, policy=policy)
+            self._restart(cfg, policy or self.policy, state)
             self.cond.notify_all()
         return dict(ok=True, scenario=cfg.name, seed=cfg.seed, satellites=cfg.n_satellites)
 
@@ -214,15 +235,16 @@ class LiveHub:
                 if self._shutdown:
                     return
                 if self._pending is not None:
-                    self.cfg, self.policy = self._pending["cfg"], self._pending["policy"]
+                    self.cfg, self.policy, self.state = (self._pending[k] for k in ("cfg", "policy", "state"))
                     self._pending = None
                 self.episode_id += 1
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
                 self.run_dir = self.runs_root / "live" / f"{stamp}-e{self.episode_id}-{self.cfg.name}-s{self.cfg.seed}-{policy_label(self.policy)}"
                 self.done, self.error, self._anchor = False, None, None
                 cfg, policy, run_dir = self.cfg, self.policy, self.run_dir
+                start = None if self.state is None else self.runs_root / "states" / self.state
             try:
-                run_episode(cfg, MultiSink([LogSink(run_dir), self.stream]), policy=policy, on_step=self.on_step, references=self.runs_root / "reference")
+                run_episode(cfg, MultiSink([LogSink(run_dir), self.stream]), policy=policy, on_step=self.on_step, references=self.runs_root / "reference", load_from=start)
             except Exception as e:  # keep the server alive; report the error to the viewer
                 traceback.print_exc()
                 with self.cond:

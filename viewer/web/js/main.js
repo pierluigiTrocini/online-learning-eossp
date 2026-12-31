@@ -134,7 +134,8 @@ function fillEpisode(ep) {
   const m = ep.meta, sc = m.scenario || {};
   const rows = [
     ["Scenario", sc.name ?? "–"], ["Seed", m.seed], ["Policy", m.policy],
-    ...(m.learner ? [["Learner", learnerText(m.learner)]] : []),
+    ...(m.learner ? [["Learner", learnerText(m.learner)]] : []), ...(m.oracle ? [["Oracle", m.oracle.kind]] : []),
+    ...(m.warm_start ? [["Warm start", `${m.warm_start.scenario}, seed ${m.warm_start.seed}, ${m.warm_start.rounds} rounds`]] : []),
     ["Satellites", ep.sats.length], ["Targets", ep.targets.length],
     ["Round Π", ep.period ? `${(ep.period / 60).toFixed(1)} min` : "–"],
     ["Rounds T", sc.horizon?.n_rounds ?? "–"],
@@ -192,7 +193,7 @@ async function openRun(name) {
 }
 
 // ---------------------------------------------------------------- live mode
-const editor = new ScenarioEditor($("scenario-dlg"), { get status() { return L.status; }, config: () => L.client.config(), scenarios: () => L.client.scenarios(), scenario: b => L.client.scenario(b), control: m => L.client.control(m) }, msg => { $("lv-info").textContent = msg; });
+const editor = new ScenarioEditor($("scenario-dlg"), { get status() { return L.status; }, config: () => L.client.config(), scenarios: () => L.client.scenarios(), learners: () => L.client.learners(), states: () => L.client.states(), scenario: b => L.client.scenario(b), control: m => L.client.control(m) }, msg => { $("lv-info").textContent = msg; });
 
 function startLive() {
   if (L.on) return;

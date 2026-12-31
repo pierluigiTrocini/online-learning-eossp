@@ -100,7 +100,13 @@ The viewer opens at http://localhost:8080 and replays the logs in `runs/`.
 LIVE_CONFIG=configs/scenarios/minimal_1sat.yaml LIVE_ARGS="--speed max" docker compose up -d live
 ```
 
-The live server listens on port 8081. The viewer can follow it, and every live episode is also logged to `runs/live/`.
+To see a learner that learns, meets a sudden change of the clouds and learns again, run the demonstration scenario, about three minutes per episode, and open it in the viewer:
+
+```bash
+docker compose run --rm sim uv run --no-sync python scripts/run_episode.py --config configs/scenarios/skysat_learning_6sat.yaml --learner ucb_window --reference
+```
+
+The live server listens on port 8081. The viewer can follow it, and every live episode is also logged to `runs/live/`. The button "Scenario…" of the viewer restarts the episode with another scenario, seed or policy: a learner with its window and ξ can start from a state saved in `runs/states/` (`run_episode.py --save-state runs/states/<name>.json`).
 
 ### Local (uv)
 
