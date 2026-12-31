@@ -1,7 +1,7 @@
 // Background layers: sea, coastlines (if the public-domain basemap is installed), graticule, cells.
 
 import { cellMap, cellSide, shownRound } from "../data/learning.js";
-import { INK, LAND, MONO, SEA, errorColor, inkOn, thetaColor } from "../theme.js";
+import { BASE, INK, LAND, MONO, SEA, errorColor, inkOn, thetaColor } from "../theme.js";
 
 export function background(c, P, { view, assets }) {   // 2D only: the globe draws its own Earth
   const [x0, y0] = P(-180, 90), [x1, y1] = P(180, -90);
@@ -70,6 +70,14 @@ export function clearSky(c, P, { ep, t, opts, view }) {
     if (p && p[0] > 0 && p[0] < view.W && p[1] > 0 && p[1] < view.H) { c.fillStyle = ink; c.fillText(m.text, p[0], p[1]); }
   });
   c.textAlign = "start";
+}
+
+/** Outline of the selected cell. */
+export function selectedCell(c, P, { ep, cell }) {
+  const g = cellSide(ep); if (!g || cell < 0) return;
+  const edge = outline(P, g, Math.round(360 / g), Math.max(1, Math.round(g / 3)), cell); if (!edge) return;
+  c.strokeStyle = BASE.accent; c.lineWidth = 2.5; c.beginPath();
+  edge.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.closePath(); c.stroke();
 }
 
 /** Outline of cell k in px, sampled because its sides are curved on the globe; null when part of it is hidden. */

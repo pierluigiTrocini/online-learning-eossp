@@ -151,3 +151,16 @@ def test_same_seed_same_choices():
         return [ts.select(_problem()).tolist() for _ in range(3)]
 
     assert scores() == scores()
+
+
+def test_uncertainty_by_hand():
+    """Interval of the estimate (M6.2): UCB with its radius, Thompson sampling with the posterior."""
+    ucb = UCB(3, window=None, xi=0.5)
+    ucb.update([_feedback(0, 1)] * 3 + [_feedback(0, 0)] + [_feedback(1, 0)] * 2)
+    x, r = ucb.inspect(8), np.sqrt(0.5 * np.log(8) / np.array([4, 2]))
+    assert x.low == pytest.approx([max(0, 0.75 - r[0]), 0, 0]) and x.high == pytest.approx([min(1, 0.75 + r[0]), min(1, r[1]), 1])
+    assert np.array_equal(x.high, x.index)
+    ts = ThompsonSampling(np.ones(2), np.ones(2), np.random.default_rng(0), window=None)
+    ts.update([_feedback(0, 1)] * 4)
+    x = ts.inspect(2)  # Beta(5, 1): F(x) = x⁵; the second class keeps the uniform prior
+    assert x.low == pytest.approx([0.05**0.2, 0.05]) and x.high == pytest.approx([0.95**0.2, 0.95])

@@ -59,10 +59,12 @@
   <div class="dock-tabs" role="tablist">
     <button role="tab" data-pane="log" class="on" aria-selected="true">Event log</button>
     <button role="tab" data-pane="charts" aria-selected="false">Charts</button>
+    <button role="tab" data-pane="learner" aria-selected="false">Learner</button>
     <button id="dock-toggle" class="dock-toggle" aria-expanded="true" title="Collapse or expand this panel">Hide</button>
   </div>
   <div id="log" class="pane" role="tabpanel"></div>
   <div id="charts" class="pane" role="tabpanel" hidden></div>
+  <div id="learner" class="pane" role="tabpanel" hidden></div>
 </section>
 
 <footer class="bar timeline">
@@ -113,11 +115,11 @@
       <dt>Space</dt><dd>play / pause (replay) · pause / resume the simulation (live)</dd>
       <dt>← →</dt><dd>step one sample (Shift: one round Π)</dd>
       <dt>F</dt><dd>follow the selected satellite</dd>
-      <dt>Esc</dt><dd>stop following, clear the selection</dd>
+      <dt>Esc</dt><dd>stop following, clear the selection (satellite and cell)</dd>
       <dt>2 / 3</dt><dd>2D map / 3D globe</dd>
       <dt>L</dt><dd>live: back to the latest instant</dd>
       <dt>Ctrl/⌘ + scroll</dt><dd>zoom the map (plain scroll never zooms)</dd>
-      <dt>Click</dt><dd>satellite: select and follow · event or chart: go to that instant</dd>
+      <dt>Click</dt><dd>satellite: select and follow · event or chart: go to that instant · cell, with a clear-sky map on: what the learner knows about it</dd>
       <dt>?</dt><dd>this help</dd>
     </dl>
     <div class="row end"><button value="close" class="primary">Close</button></div>

@@ -65,7 +65,8 @@ Replay of a `walker_4sat` episode (4 satellites, greedy policy): ground tracks, 
 
 When a learner decides, the viewer also shows what it learns, in replay and live:
 
-- the clear-sky probability of every cell as the learner estimates it, the true one, which it never sees, and the error. Cells it has not observed are hatched.
+- the clear-sky probability of every cell as the learner estimates it, the true one, which it never sees, and the error. Cells it has not observed are hatched;
+- for a cell, clicked on the map or given by its number: outcomes in the window, estimate, uncertainty interval and their history.
 
 ## Installation and quick start
 
@@ -127,7 +128,7 @@ uv run python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.
 
 Each run folder holds `meta.json`, `summary.json`, `timing.json` and JSON Lines files for actions, acquisitions, outcomes, downlinks, states, targets, visibility windows, rounds, tasks, joint plans, feedback, true clear-sky probabilities and emergency rounds. With `joint_plan` and `ground_reward` there are three more:
 
-- `learner_cells.jsonl`: observations, estimate, bonus and index of every cell in every round, next to the true probability, which the learner never sees;
+- `learner_cells.jsonl`: observations, estimate, bonus, index and uncertainty interval of every cell in every round, next to the true probability, which the learner never sees;
 - `choices.jsonl`: weight, estimate, bonus and score of every planned task, and whether it is an exploration, that is, absent from the plan made without the bonus;
 - `regret.jsonl`: value of the plan of each round, regret per round, trajectory regret and certified ratio of the oracle. The regrets are those of the round, not cumulated.
 

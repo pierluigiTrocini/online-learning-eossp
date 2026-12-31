@@ -58,3 +58,32 @@ export function cellMap(ep, round, kind) {
 export const percent = x => `${Math.round(100 * x)}%`;
 /** Percentage points with their sign; "−" is a real minus. */
 export const signed = x => { const v = Math.round(100 * x); return v === 0 ? "0" : `${v > 0 ? "+" : "−"}${Math.abs(v)}`; };
+
+/** What the learner knew about a cell from round 1 to `round`: columns for a chart, null where not defined. */
+export function cellHistory(ep, cell, round) {
+  const out = { t: [], estimate: [], low: [], high: [], truth: [] };
+  for (let t = 1; t <= round; t++) {
+    const r = ep.learning.cells.get(t)?.[cell];
+    out.t.push(t);
+    out.estimate.push(r && r.n > 0 ? r.estimate : null);   // without outcomes there is at most the prior
+    out.low.push(r?.low ?? null); out.high.push(r?.high ?? null);
+    out.truth.push(ep.theta.get(t)?.[cell] ?? null);
+  }
+  return out;
+}
+
+/** What the interval of the learner means, in words. */
+export function intervalMeaning(learner) {
+  if (learner?.kind === "ucb") return "estimate ± bonus of UCB: its optimism, not a calibrated confidence interval";
+  if (learner?.kind === "thompson") return "90% credible interval of the posterior";
+  return "";
+}
+
+/** Learner with its parameters, as in the metadata of the log. */
+export function learnerText(learner) {
+  if (!learner) return "";
+  const w = "window" in learner ? `W = ${learner.window ?? "∞"}` : "";
+  if (learner.kind === "ucb") return `UCB, ${w}, ξ = ${learner.xi}`;
+  if (learner.kind === "thompson") return `Thompson sampling, ${w}`;
+  return learner.kind === "known_theta" ? "π*: knows θ" : learner.kind;
+}

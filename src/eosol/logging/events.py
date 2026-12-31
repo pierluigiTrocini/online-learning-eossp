@@ -37,8 +37,9 @@ TABLES_V7: tuple[str, ...] = TABLES_V6 + ("emergencies",)
 #: policy without estimates); ``choices``, one row per task planned by the policy; ``regret``,
 #: one row per round. ``theta`` in ``learner_cells`` is the true one: the learner never sees it.
 TABLES_V8: tuple[str, ...] = TABLES_V7 + ("learner_cells", "choices", "regret")
+#: Schema v9 (plan 05, M6) adds ``low`` and ``high``, the uncertainty of the estimate, to ``learner_cells``.
 TABLES: tuple[str, ...] = TABLES_V8
-LOG_SCHEMA_VERSION = 8
+LOG_SCHEMA_VERSION = 9
 #: Tables kept on disk but not streamed live: thousands of rows per round, unused by the viewer.
 NOT_STREAMED: frozenset[str] = frozenset({"tasks"})
 

@@ -18,6 +18,9 @@ export function rgba(hex, a) {
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
+/** Series about the learning (validated on the panel: CVD ΔE 27, contrast >= 3:1); never told apart by colour alone. */
+export const SERIES = { estimate: "#3987e5", bonus: "#c98500" };
+
 /** Clear-sky probability θ: one hue, darker = cloudier (ramp validated on SEA: monotone, contrast >= 2.5:1). */
 const THETA = ["#1757ac", "#257de0", "#519ced", "#84b9f3", "#cce3fd"];
 /** Error of the estimate: blue = too low, grey = right, red = too high (poles: CVD ΔE 19). Full colour from ±50 points. */

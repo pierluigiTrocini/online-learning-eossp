@@ -2,14 +2,16 @@
 // State lives in `S`; the canvas is redrawn only when something changed (`dirty`).
 
 import { LiveClient, liveAvailable } from "./data/live.js";
+import { cellOf, cellSide, learnerText } from "./data/learning.js";
 import { listRuns, loadRun } from "./data/replay.js";
 import { coverage, footprints, frameCache, labels, links } from "./layers/activity.js";
-import { background, cells, clearSky, graticule } from "./layers/base.js";
+import { background, cells, clearSky, graticule, selectedCell } from "./layers/base.js";
 import { roundMarks, satellites, stations, targets, tracks } from "./layers/scene.js";
 import { ERROR_CSS, THETA_CSS, satColor } from "./theme.js";
 import { Charts } from "./ui/charts.js";
 import { ScenarioEditor } from "./ui/editor.js";
 import { exportCharts, exportMap } from "./ui/export.js";
+import { LearnerPanel } from "./ui/learner.js";
 import { EventLog, bindLogKeyboard } from "./ui/log.js";
 import { LayersPanel } from "./ui/layers.js";
 import { SatCard } from "./ui/satcard.js";
@@ -18,7 +20,7 @@ import { Globe3D } from "./views/globe3d.js";
 import { Map2D } from "./views/map2d.js";
 
 const $ = id => document.getElementById(id);
-const S = { ep: null, t: 0, playing: false, sel: -1 };
+const S = { ep: null, t: 0, playing: false, sel: -1, cell: -1 };
 const L = { on: false, follow: true, status: null, client: null };     // live mode
 const LIVE_RUN = "__live__";
 const assets = { coast: null };
@@ -34,8 +36,12 @@ const layers = new LayersPanel($("layers"), (opts, id) => {
 const opts = layers.opts;
 
 const viewHandlers = {
-  onPick: k => {
-    if (k < 0) return;
+  onPick: (k, at) => {
+    if (k < 0) {                                                     // no satellite there: a cell of the clear-sky map
+      const g = S.ep && cellSide(S.ep);
+      if (at && g && opts.cellmap !== "off") { selectCell(cellOf(g, at.lat, at.lon)); showPane("learner"); }
+      return;
+    }
     if (k === S.sel && opts.follow) layers.set("follow", false);    // second click: stop following
     else { S.sel = k; card.offset = null; layers.set("follow", true); }
     touch();
@@ -91,16 +97,20 @@ function seekEvent(e) {
 }
 const log = new EventLog($("log"), seekEvent);
 const charts = new Charts($("charts"), t => seekTo(t));
+const seekRound = r => S.ep?.period && seekTo((r - 1) * S.ep.period + 1);   // just after the plan of the round
+const learner = new LearnerPanel($("learner"), { onCell: k => selectCell(k), onRound: seekRound });
+function selectCell(k) { S.cell = k; writeHash(); touch(); }
 
 // bottom dock: tabs (event log | charts) and collapse
 const dock = { pane: "log", open: true };
-document.querySelectorAll(".dock-tabs [role=tab]").forEach(b => b.addEventListener("click", () => {
-  dock.pane = b.dataset.pane;
-  document.querySelectorAll(".dock-tabs [role=tab]").forEach(x => { const on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-selected", String(on)); });
-  $("log").hidden = dock.pane !== "log"; $("charts").hidden = dock.pane !== "charts";
+const tabs = [...document.querySelectorAll(".dock-tabs [role=tab]")];
+function showPane(name) {
+  dock.pane = name;
+  for (const x of tabs) { const on = x.dataset.pane === name; x.classList.toggle("on", on); x.setAttribute("aria-selected", String(on)); $(x.dataset.pane).hidden = !on; }
   if (!dock.open) toggleDock();
-  charts.resize(); touch();
-}));
+  charts.resize(); learner.resize(); touch();
+}
+for (const b of tabs) b.addEventListener("click", () => showPane(b.dataset.pane));
 function toggleDock() {
   dock.open = !dock.open;
   document.querySelector(".dock").classList.toggle("collapsed", !dock.open);
@@ -122,6 +132,7 @@ function fillEpisode(ep) {
   const m = ep.meta, sc = m.scenario || {};
   const rows = [
     ["Scenario", sc.name ?? "–"], ["Seed", m.seed], ["Policy", m.policy],
+    ...(m.learner ? [["Learner", learnerText(m.learner)]] : []),
     ["Satellites", ep.sats.length], ["Targets", ep.targets.length],
     ["Round Π", ep.period ? `${(ep.period / 60).toFixed(1)} min` : "–"],
     ["Rounds T", sc.horizon?.n_rounds ?? "–"],
@@ -159,7 +170,7 @@ function setEpisode(ep, t = 0) {
   const keepSel = S.ep && S.sel >= 0 && ep.satIndex.has(S.ep.sats[S.sel]?.name) ? ep.satIndex.get(S.ep.sats[S.sel].name) : -1;
   S.ep = ep; S.t = Math.min(t, ep.duration); S.sel = keepSel; setPlaying(false);
   if (keepSel < 0) layers.set("follow", false);
-  timeline.setEpisode(ep); log.setEpisode(ep); charts.setEpisode(ep); fillEpisode(ep);
+  timeline.setEpisode(ep); log.setEpisode(ep); charts.setEpisode(ep); learner.setEpisode(ep); fillEpisode(ep);
   layers.setEstimates(ep.source === "live" || ep.learning.hasEstimates);   // live: the rows are still to come
   writeHash(); touch();
 }
@@ -238,6 +249,7 @@ function writeHash() {
   if (!S.ep) return;
   const h = new URLSearchParams({ run: L.on ? "live" : S.ep.name, t: String(Math.round(S.t)) });
   if (S.sel >= 0) h.set("sat", S.ep.sats[S.sel].name);
+  if (S.cell >= 0) h.set("cell", String(S.cell));
   if (view.kind === "3d") h.set("view", "3d");
   history.replaceState(null, "", "#" + h.toString());
 }
@@ -260,6 +272,7 @@ async function boot() {
   $("run").value = first;
   await openRun(first);
   if (want.sat && S.ep && S.ep.satIndex.has(want.sat)) { S.sel = S.ep.satIndex.get(want.sat); touch(); }
+  if (/^\d+$/.test(want.cell ?? "")) selectCell(+want.cell);
   if (want.view === "3d") setView("3d");
 }
 
@@ -280,14 +293,14 @@ addEventListener("keydown", e => {
   else if (e.code === "ArrowLeft") { e.preventDefault(); seekTo(S.t - step); }
   else if ((e.key === "l" || e.key === "L") && L.on) { L.follow = true; updateLiveBar(); touch(); }
   else if (e.key === "f" || e.key === "F") { if (S.sel < 0) S.sel = 0; layers.set("follow", !opts.follow); }
-  else if (e.key === "Escape") { layers.set("follow", false); S.sel = -1; touch(); }
+  else if (e.key === "Escape") { layers.set("follow", false); S.sel = -1; S.cell = -1; touch(); }
   else if (e.key === "?") $("help-dlg").showModal();
   else if (e.key === "2") setView("2d");
   else if (e.key === "3") setView("3d");
 });
 
 // ---------------------------------------------------------------- render loop
-const LAYERS = [background, clearSky, graticule, cells, coverage, tracks, roundMarks, footprints, targets, stations, links, satellites, labels];
+const LAYERS = [background, clearSky, graticule, cells, selectedCell, coverage, tracks, roundMarks, footprints, targets, stations, links, satellites, labels];
 let last = performance.now(), lastHash = 0;
 function frame(now, once = false) {                     // once: synchronous redraw (PNG export)
   if (once) { dirty = true; }
@@ -307,11 +320,13 @@ function frame(now, once = false) {                     // once: synchronous red
     const cache = frameCache(S.ep, S.t);
     const follow = opts.follow && S.sel >= 0;
     if (follow && cache.state[S.sel]) { const zf = view.followZoom ?? 3; if (view.cam.z < zf) view.cam.z = zf; view.centerOn(cache.state[S.sel].lon, cache.state[S.sel].lat); }
-    view.draw(LAYERS, { ep: S.ep, t: S.t, opts, sel: S.sel, follow, assets, cache });
+    view.pickCells = opts.cellmap !== "off";
+    view.draw(LAYERS, { ep: S.ep, t: S.t, opts, sel: S.sel, cell: S.cell, follow, assets, cache });
     timeline.update(S.t, S.playing);
     if (L.on) timeline.drawMarks();
     if (dock.open && dock.pane === "log") log.render(S.t, !S.playing);
     charts.update(S.t, S.sel, dock.open && dock.pane === "charts");
+    learner.update(S.t, S.cell, dock.open && dock.pane === "learner");
     const hit = view.hits.find(h => h.k === S.sel && h.x >= 0 && h.x <= view.W);
     if (follow && opts.card && hit) card.show(S.ep, S.sel, S.t, cache.state[S.sel], cache.activity[S.sel], hit);
     else card.hide();

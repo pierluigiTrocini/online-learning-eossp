@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import numpy as np
+from scipy.special import betaincinv
 
 from eosol.config.models import LearnerSpec, Outcomes
 from eosol.core.outcomes import Feedback, OutcomeModel
@@ -138,7 +139,8 @@ class Inspection:
     """What a learner believes in a round, one value per class. It contains nothing about the true θ.
 
     index = estimate + bonus. Where they are not defined the values are NaN, which is not an
-    estimate of 0.
+    estimate of 0. ``low`` and ``high`` say how uncertain the estimate is, always in [0, 1]; each
+    learner defines them in its own way.
     """
 
     n: np.ndarray  # outcomes in the window
@@ -146,6 +148,8 @@ class Inspection:
     estimate: np.ndarray
     bonus: np.ndarray
     index: np.ndarray  # multiplies w_p in the score
+    low: np.ndarray
+    high: np.ndarray
 
 
 class _Windowed:
@@ -216,12 +220,14 @@ class ThompsonSampling(_Windowed):
     def inspect(self, t: int) -> Inspection:
         """Estimate = posterior mean, index = θ̃ drawn in round ``t``, NaN if nothing was drawn.
 
-        It never draws: the next rounds do not change.
+        It never draws: the next rounds do not change. ``low`` and ``high`` are the 90% credible
+        interval of the posterior, from its 5th to its 95th percentile.
         """
         n, s = self.stats.counts(t)
         mean = (self.alpha + s) / (self.alpha + self.beta + n)
         index = self._draw[1].copy() if self._draw is not None and self._draw[0] == t else np.full(len(n), np.nan)
-        return Inspection(n, s, mean, index - mean, index)
+        low, high = (betaincinv(self.alpha + s, self.beta + n - s, q) for q in (0.05, 0.95))
+        return Inspection(n, s, mean, index - mean, index, low, high)
 
     def select(self, problem: RoundProblem) -> np.ndarray:
         n, s = self.stats.counts(problem.t)
@@ -256,16 +262,24 @@ class UCB(_Windowed):
 
     def inspect(self, t: int) -> Inspection:
         """Estimate = S/n; the bonus is what the index adds to it after the cut at 1. Both are NaN
-        for a class without outcomes in the window, whose index is 1."""
+        for a class without outcomes in the window, whose index is 1.
+
+        ``low`` and ``high`` are S/n ± √(ξ·ln(·)/n), and [0, 1] for such a class. ξ is tuned for the
+        regret: they are not a confidence interval with a known level."""
         n, s = self.stats.counts(t)
         index, mean = self.index(t), np.divide(s, n, out=np.full(len(n), np.nan), where=n > 0)
-        return Inspection(n, s, mean, index - mean, index)
+        low = np.where(n > 0, np.maximum(0.0, s / np.maximum(n, 1.0) - self._radius(n, t)), 0.0)
+        return Inspection(n, s, mean, index - mean, index, low, index)
+
+    def _radius(self, n: np.ndarray, t: int) -> np.ndarray:
+        """√(ξ·ln(max(2, min(t, W)))/n), with n = 1 where nothing was observed."""
+        length = max(2, t if self.window is None else min(t, self.window))
+        return np.sqrt(self.xi * np.log(length) / np.maximum(n, 1.0))
 
     def index(self, t: int) -> np.ndarray:
         """Optimistic estimate of θ_c in round ``t``, one per class."""
         n, s = self.stats.counts(t)
-        seen, length = np.maximum(n, 1.0), max(2, t if self.window is None else min(t, self.window))
-        return np.where(n > 0, np.minimum(1.0, s / seen + np.sqrt(self.xi * np.log(length) / seen)), 1.0)
+        return np.where(n > 0, np.minimum(1.0, s / np.maximum(n, 1.0) + self._radius(n, t)), 1.0)
 
     def select(self, problem: RoundProblem) -> np.ndarray:
         return known_weight(problem) * self.index(problem.t)[problem.cell]

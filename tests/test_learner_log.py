@@ -57,7 +57,9 @@ def test_cells(run):
         for r in mine:
             if r["index"] is not None and r["estimate"] is not None:
                 assert r["index"] == pytest.approx(r["estimate"] + r["bonus"], abs=3e-6)
+        assert all(0 <= r["low"] <= r["high"] <= 1 and (r["estimate"] is None or r["low"] <= r["estimate"] <= r["high"]) for r in mine)
         if spec == UCB:
+            assert all((r["low"], r["high"]) == (0, 1) for r in mine if r["n"] == 0) and all(r["high"] == r["index"] for r in mine)
             assert all((r["estimate"] is None) == (r["n"] == 0) and (r["n"] > 0 or r["index"] == 1) for r in mine)
         else:  # nothing is drawn in the round of E
             assert all((r["index"] is None) == (t == 2) and r["estimate"] is not None for r in mine)
@@ -99,7 +101,7 @@ def test_regret(run):
 
 def test_files(run):
     _, folder, log, _ = run
-    assert log["meta"]["log_schema_version"] == LOG_SCHEMA_VERSION == 8
+    assert log["meta"]["log_schema_version"] == LOG_SCHEMA_VERSION == 9
 
     def refuse(x):
         raise AssertionError(f"{x} is not JSON")

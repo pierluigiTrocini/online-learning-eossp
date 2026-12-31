@@ -34,7 +34,7 @@ def cell_rows(policy: LearnerPolicy, t: int, theta: np.ndarray) -> list[dict[str
     if x is None:
         return []
     return [
-        dict(t=t, cell_id=c, n=int(x.n[c]), s=int(x.s[c]), estimate=number(x.estimate[c]), bonus=number(x.bonus[c]), index=number(x.index[c]), theta=number(theta[c]))
+        dict(t=t, cell_id=c, n=int(x.n[c]), s=int(x.s[c]), estimate=number(x.estimate[c]), bonus=number(x.bonus[c]), index=number(x.index[c]), low=number(x.low[c]), high=number(x.high[c]), theta=number(theta[c]))
         for c in range(len(x.n))
     ]
 

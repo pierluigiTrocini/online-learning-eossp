@@ -9,6 +9,7 @@ export class BaseView {
     this.hint = document.createElement("div");
     this.hint.className = "map-hint"; this.hint.textContent = "Ctrl/⌘ + scroll to zoom"; this.hint.hidden = true;
     host.replaceChildren(this.canvas, this.hint);
+    this.pickCells = false;                          // cells can be clicked too (set by main.js)
     this.W = this.H = 0; this.hits = [];            // [{x, y, k}] satellite positions in px, refreshed on draw
     this._bind();                                    // subclasses call resize() once their camera exists
   }
@@ -45,12 +46,12 @@ export class BaseView {
       if (drag) {
         if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) drag.moved = true;
         if (drag.moved) { cv.style.cursor = "grabbing"; this.panTo(drag.s, e.clientX - drag.x, e.clientY - drag.y); this.onChange("pan"); }
-      } else cv.style.cursor = this.hitSat(x, y) >= 0 ? "pointer" : "grab";
+      } else cv.style.cursor = this.hitSat(x, y) >= 0 || this.pickCells ? "pointer" : "grab";
       this.pointer = this.coordAt(x, y); this.onChange("pointer");
     });
     cv.addEventListener("pointerup", e => {
       cv.style.cursor = "grab";
-      if (drag && !drag.moved) { const [x, y] = pos(e); this.onPick(this.hitSat(x, y)); }
+      if (drag && !drag.moved) { const [x, y] = pos(e); this.onPick(this.hitSat(x, y), this.coordAt(x, y)); }
       drag = null;
     });
     cv.addEventListener("pointerleave", () => { this.pointer = null; this.onChange("pointer"); });

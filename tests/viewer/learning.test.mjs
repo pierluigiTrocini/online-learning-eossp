@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { cellMap, cellOf, percent, shownRound, signed } from "../../viewer/web/js/data/learning.js";
+import { cellHistory, cellMap, cellOf, intervalMeaning, learnerText, percent, shownRound, signed } from "../../viewer/web/js/data/learning.js";
 import { Episode, TABLES } from "../../viewer/web/js/data/store.js";
 
 const DATA = process.env.EOSOL_VIEWER_DATA;
@@ -60,6 +60,22 @@ test("an estimate of 0 is not a missing one", () => {
   assert.deepEqual([zero.value, zero.seen, zero.text], [0, true, "0%"]);
   assert.deepEqual([none.value, none.seen, none.text], [null, false, "no data"]);
   assert.equal(cellMap(ep, 1, "error")[0].text, "−50");
+});
+
+test("history of a cell stops at the round shown", () => {
+  for (const run of ["ucb", "ts"]) {
+    const ep = load(run), rows = rowsOf(run, "learner_cells"), theta = rowsOf(run, "theta");
+    const cell = rows.find(r => r.t === 4 && r.n > 0).cell_id, h = cellHistory(ep, cell, 3);
+    assert.deepEqual(h.t, [1, 2, 3]);
+    h.t.forEach((t, i) => {
+      const r = rows.find(x => x.t === t && x.cell_id === cell);
+      assert.deepEqual([h.low[i], h.high[i], h.truth[i]], [r.low, r.high, theta.find(x => x.t === t).theta[cell]]);
+      assert.equal(h.estimate[i], r.n > 0 ? r.estimate : null);
+    });
+    assert.match(intervalMeaning(ep.meta.learner), run === "ucb" ? /not a calibrated/ : /90% credible/);
+  }
+  assert.equal(learnerText({ kind: "ucb", window: 40, xi: 0.1 }), "UCB, W = 40, ξ = 0.1");
+  assert.equal(learnerText({ kind: "thompson", window: null }), "Thompson sampling, W = ∞");
 });
 
 test("numbers as text", () => {
