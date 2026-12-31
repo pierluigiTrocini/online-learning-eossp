@@ -1,0 +1,60 @@
+// What the learner knows, chooses and loses, round by round (log schema v8: `learner_cells`, `choices`,
+// `regret`, `emergencies`). Pure functions of the rows and of the round: replay and live share them,
+// so they show the same values. No drawing and no DOM here (tests/viewer/learning.test.mjs).
+
+/** Rows about the learning of one episode, indexed by round. */
+export class Learning {
+  constructor() {
+    this.cells = new Map();                           // round -> rows of learner_cells, by cell_id
+    this.choices = new Map();                         // round -> rows of choices
+    this.regret = new Map();                          // round -> row of regret
+    this.emergencies = new Map();                     // round -> row of emergencies
+  }
+
+  add(table, r) {
+    if (table === "learner_cells") { if (!this.cells.has(r.t)) this.cells.set(r.t, []); this.cells.get(r.t)[r.cell_id] = r; }
+    else if (table === "choices") { if (!this.choices.has(r.t)) this.choices.set(r.t, []); this.choices.get(r.t).push(r); }
+    else if (table === "regret") this.regret.set(r.t, r);
+    else if (table === "emergencies") this.emergencies.set(r.t, r);
+  }
+
+  /** The policy has estimates to show (greedy, random, priorities and π* have none). */
+  get hasEstimates() { return this.cells.size > 0; }
+}
+
+/** Round shown at time t: the current one, or the one before while its first rows are still on the way (live). */
+export function shownRound(ep, t) {
+  const r = ep.roundOf(t);
+  return r !== null && !ep.theta.has(r) && ep.theta.has(r - 1) ? r - 1 : r;
+}
+
+/** Side γ of the cells [deg], or null. */
+export const cellSide = ep => ep.meta.scenario?.cells?.gamma_deg ?? null;
+
+/** Cell that contains a point: numbered west→east, then south→north (A6), as in core/cells.py. */
+export function cellOf(gamma, lat, lon) {
+  const nLat = Math.round(180 / gamma), nLon = Math.round(360 / gamma);
+  const i = Math.min(nLat - 1, Math.max(0, Math.floor((lat + 90) / gamma)));
+  return i * nLon + ((Math.floor((lon + 180) / gamma) % nLon) + nLon) % nLon;
+}
+
+export const CELL_MAPS = ["off", "estimated", "true", "error"];
+
+/** Values of the cell map in a round, one per class: [{value, seen, text}], or null when there is nothing to show.
+ *  estimated and true: clear-sky probability θ in 0..1; error: estimated − true. `seen` is false for a class
+ *  without outcomes in the window: its estimate is missing, or only the prior. */
+export function cellMap(ep, round, kind) {
+  const theta = ep.theta.get(round), rows = ep.learning.cells.get(round);
+  if (kind === "true") return theta ? theta.map(x => ({ value: x, seen: true, text: percent(x) })) : null;
+  if ((kind !== "estimated" && kind !== "error") || !rows) return null;
+  return rows.map(r => {
+    const seen = r.n > 0;
+    if (r.estimate === null) return { value: null, seen, text: "no data" };
+    if (kind === "estimated") return { value: r.estimate, seen, text: seen ? percent(r.estimate) : `prior ${percent(r.estimate)}` };
+    return seen ? { value: r.estimate - r.theta, seen, text: signed(r.estimate - r.theta) } : { value: null, seen, text: "no data" };
+  });
+}
+
+export const percent = x => `${Math.round(100 * x)}%`;
+/** Percentage points with their sign; "−" is a real minus. */
+export const signed = x => { const v = Math.round(100 * x); return v === 0 ? "0" : `${v > 0 ? "+" : "−"}${Math.abs(v)}`; };

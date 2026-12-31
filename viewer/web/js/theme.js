@@ -18,5 +18,23 @@ export function rgba(hex, a) {
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
+/** Clear-sky probability θ: one hue, darker = cloudier (ramp validated on SEA: monotone, contrast >= 2.5:1). */
+const THETA = ["#1757ac", "#257de0", "#519ced", "#84b9f3", "#cce3fd"];
+/** Error of the estimate: blue = too low, grey = right, red = too high (poles: CVD ΔE 19). Full colour from ±50 points. */
+const ERROR = ["#3987e5", "#4c4450", "#e66767"];
+
+const channels = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+function ramp(stops, x) {
+  const u = Math.max(0, Math.min(1, x)) * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(u));
+  const a = channels(stops[i]), b = channels(stops[i + 1]);
+  return a.map((v, k) => Math.round(v + (b[k] - v) * (u - i)));
+}
+export const thetaColor = x => ramp(THETA, x);
+export const errorColor = e => ramp(ERROR, 0.5 + e);
+export const THETA_CSS = `linear-gradient(90deg, ${THETA.join(", ")})`;
+export const ERROR_CSS = `linear-gradient(90deg, ${ERROR.join(", ")})`;
+/** Text colour that reads on a filled cell. */
+export const inkOn = ([r, g, b]) => (0.299 * r + 0.587 * g + 0.114 * b > 140 ? BASE.bg : INK.primary);
+
 /** Status colours (reserved, always shown with an icon and a text label). */
 export const STATUS = { good: "#0ca30c", critical: "#d03b3b", warning: "#fab219" };

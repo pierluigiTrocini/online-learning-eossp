@@ -57,6 +57,12 @@ dt { color: var(--muted); } dd { margin: 0; text-align: right; overflow-wrap: an
 .layers fieldset { border: 0; margin: 0 0 8px; padding: 0; }
 .layers legend { color: var(--text-2); font-size: 12px; margin-bottom: 2px; padding: 0; }
 .layers label { display: block; margin: 3px 0 3px 2px; color: var(--text); }
+.layers label.off { color: var(--muted); cursor: not-allowed; }
+.layers input[type=radio] { accent-color: var(--accent); margin: 0 6px 0 0; vertical-align: -2px; }
+.ramp { height: 10px; margin: 6px 0 2px; border: 1px solid var(--line-soft); }
+.ramp-ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-2); }
+.ramp-note { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--text-2); }
+.sw.hatch { border: 1px solid var(--muted); background: repeating-linear-gradient(135deg, transparent 0 2px, var(--muted) 2px 3px); }
 .legend { list-style: none; margin: 0; padding: 0; }
 .legend li { display: flex; align-items: center; gap: 8px; margin: 4px 0; color: var(--text-2); }
 .sw { width: 10px; height: 10px; flex: none; display: inline-block; }

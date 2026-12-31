@@ -4,9 +4,9 @@
 import { LiveClient, liveAvailable } from "./data/live.js";
 import { listRuns, loadRun } from "./data/replay.js";
 import { coverage, footprints, frameCache, labels, links } from "./layers/activity.js";
-import { background, cells, clouds, graticule } from "./layers/base.js";
+import { background, cells, clearSky, graticule } from "./layers/base.js";
 import { roundMarks, satellites, stations, targets, tracks } from "./layers/scene.js";
-import { satColor } from "./theme.js";
+import { ERROR_CSS, THETA_CSS, satColor } from "./theme.js";
 import { Charts } from "./ui/charts.js";
 import { ScenarioEditor } from "./ui/editor.js";
 import { exportCharts, exportMap } from "./ui/export.js";
@@ -28,6 +28,7 @@ const touch = () => { dirty = true; };
 const layers = new LayersPanel($("layers"), (opts, id) => {
   if (id === "follow" && opts.follow && S.sel < 0 && S.ep) S.sel = 0;   // following needs a satellite
   if (id === "follow" && opts.follow) card.offset = null;
+  if (id === "cellmap") cellLegend();
   touch();
 });
 const opts = layers.opts;
@@ -144,12 +145,22 @@ function fillEpisode(ep) {
   );
 }
 
+/** Legend of the cell map, under its choices. */
+function cellLegend() {
+  const kind = opts.cellmap, box = $("cellmap-legend");
+  if (kind === "off") { box.replaceChildren(); return; }
+  const [css, low, mid, high] = kind === "error" ? [ERROR_CSS, "≤ −50 too low", "0", "too high ≥ +50"] : [THETA_CSS, "0% cloudy", "50%", "100% clear"];
+  box.innerHTML = `<div class="ramp" style="background:${css}"></div><div class="ramp-ticks"><span>${low}</span><span>${mid}</span><span>${high}</span></div>`
+    + (kind === "true" ? "" : `<div class="ramp-note"><span class="sw hatch"></span>no outcome in the window of the learner</div>`);
+}
+
 // ---------------------------------------------------------------- loading
 function setEpisode(ep, t = 0) {
   const keepSel = S.ep && S.sel >= 0 && ep.satIndex.has(S.ep.sats[S.sel]?.name) ? ep.satIndex.get(S.ep.sats[S.sel].name) : -1;
   S.ep = ep; S.t = Math.min(t, ep.duration); S.sel = keepSel; setPlaying(false);
   if (keepSel < 0) layers.set("follow", false);
   timeline.setEpisode(ep); log.setEpisode(ep); charts.setEpisode(ep); fillEpisode(ep);
+  layers.setEstimates(ep.source === "live" || ep.learning.hasEstimates);   // live: the rows are still to come
   writeHash(); touch();
 }
 
@@ -276,7 +287,7 @@ addEventListener("keydown", e => {
 });
 
 // ---------------------------------------------------------------- render loop
-const LAYERS = [background, clouds, graticule, cells, coverage, tracks, roundMarks, footprints, targets, stations, links, satellites, labels];
+const LAYERS = [background, clearSky, graticule, cells, coverage, tracks, roundMarks, footprints, targets, stations, links, satellites, labels];
 let last = performance.now(), lastHash = 0;
 function frame(now, once = false) {                     // once: synchronous redraw (PNG export)
   if (once) { dirty = true; }
@@ -309,6 +320,7 @@ function frame(now, once = false) {                     // once: synchronous red
   if (!once) requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+cellLegend();
 boot();
 
 // exposed for debugging in the browser console only

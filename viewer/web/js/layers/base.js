@@ -1,6 +1,7 @@
 // Background layers: sea, coastlines (if the public-domain basemap is installed), graticule, cells.
 
-import { INK, LAND, MONO, SEA } from "../theme.js";
+import { cellMap, cellSide, shownRound } from "../data/learning.js";
+import { INK, LAND, MONO, SEA, errorColor, inkOn, thetaColor } from "../theme.js";
 
 export function background(c, P, { view, assets }) {   // 2D only: the globe draws its own Earth
   const [x0, y0] = P(-180, 90), [x1, y1] = P(180, -90);
@@ -50,26 +51,44 @@ export function cells(c, P, { ep, opts, view }) {
   c.textAlign = "start";
 }
 
-/** True cloud probability 1 − θ_c of the round at time t: whiter = cloudier, with the value.
- *  The learner never sees it. On the globe a cell is drawn when its whole outline is visible. */
-export function clouds(c, P, { ep, t, opts, view }) {
-  const g = ep.meta.scenario?.cells?.gamma_deg, theta = opts.clouds && ep.theta.get(ep.roundOf(t));
-  if (!theta || !g) return;
-  const nLon = Math.round(360 / g), n = Math.max(1, Math.round(g / 3));
+/** Clear-sky probability θ_c of every cell in the round at time t: estimated by the learner, true, or
+ *  their difference (opts.cellmap), with the value in text. A cell that the learner never observed in its
+ *  window is hatched. On the globe a cell is drawn when its whole outline is visible. */
+export function clearSky(c, P, { ep, t, opts, view }) {
+  const g = cellSide(ep), map = g && cellMap(ep, shownRound(ep, t), opts.cellmap);
+  if (!map) return;
+  const nLon = Math.round(360 / g), n = Math.max(1, Math.round(g / 3)), color = opts.cellmap === "error" ? errorColor : thetaColor;
   c.font = `11px ${MONO}`; c.textAlign = "center"; c.textBaseline = "middle";
-  theta.forEach((x, k) => {
-    const lon = -180 + (k % nLon) * g, lat = -90 + Math.floor(k / nLon) * g, edge = [];
-    for (let i = 0; i < n; i++) edge.push(P(lon + g * i / n, lat));
-    for (let i = 0; i < n; i++) edge.push(P(lon + g, lat + g * i / n));
-    for (let i = 0; i < n; i++) edge.push(P(lon + g - g * i / n, lat + g));
-    for (let i = 0; i < n; i++) edge.push(P(lon, lat + g - g * i / n));
-    if (edge.some(p => !p)) return;
-    c.fillStyle = `rgba(255,252,249,${(0.5 * (1 - x)).toFixed(3)})`;
-    c.beginPath(); edge.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.closePath(); c.fill();
-    const p = P(lon + g / 2, lat + g / 4);           // below the index drawn by `cells`
-    if (p && p[0] > 0 && p[0] < view.W && p[1] > 0 && p[1] < view.H) { c.fillStyle = INK.primary; c.fillText(`${Math.round(100 * (1 - x))}%`, p[0], p[1]); }
+  map.forEach((m, k) => {
+    const edge = outline(P, g, nLon, n, k);
+    if (!edge) return;
+    const path = () => { c.beginPath(); edge.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.closePath(); };
+    let ink = INK.secondary;
+    if (m.seen && m.value !== null) { const rgb = color(m.value); c.fillStyle = `rgba(${rgb},0.85)`; path(); c.fill(); ink = inkOn(rgb); }
+    else hatch(c, path, edge);
+    const p = P(-180 + (k % nLon + 0.5) * g, -90 + (Math.floor(k / nLon) + 0.25) * g);   // below the index drawn by `cells`
+    if (p && p[0] > 0 && p[0] < view.W && p[1] > 0 && p[1] < view.H) { c.fillStyle = ink; c.fillText(m.text, p[0], p[1]); }
   });
   c.textAlign = "start";
+}
+
+/** Outline of cell k in px, sampled because its sides are curved on the globe; null when part of it is hidden. */
+function outline(P, g, nLon, n, k) {
+  const lon = -180 + (k % nLon) * g, lat = -90 + Math.floor(k / nLon) * g, edge = [];
+  for (let i = 0; i < n; i++) edge.push(P(lon + g * i / n, lat));
+  for (let i = 0; i < n; i++) edge.push(P(lon + g, lat + g * i / n));
+  for (let i = 0; i < n; i++) edge.push(P(lon + g - g * i / n, lat + g));
+  for (let i = 0; i < n; i++) edge.push(P(lon, lat + g - g * i / n));
+  return edge.some(p => !p) ? null : edge;
+}
+
+/** Diagonal lines inside a cell: "not observed", which no value of θ looks like. */
+function hatch(c, path, edge) {
+  const xs = edge.map(p => p[0]), ys = edge.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  c.save(); path(); c.clip();
+  c.strokeStyle = "rgba(255,252,249,0.22)"; c.lineWidth = 1; c.beginPath();
+  for (let x = x0 - (y1 - y0); x < x1; x += 9) { c.moveTo(x, y1); c.lineTo(x + (y1 - y0), y0); }
+  c.stroke(); c.restore();
 }
 
 background.only2d = true;

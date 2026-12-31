@@ -63,6 +63,10 @@ Replay of a `walker_4sat` episode (4 satellites, greedy policy): ground tracks, 
 | --- | --- |
 | ![Viewer, 2D map](docs/screenshots/viewer-2d.png) | ![Viewer, 3D globe](docs/screenshots/viewer-3d.png) |
 
+When a learner decides, the viewer also shows what it learns, in replay and live:
+
+- the clear-sky probability of every cell as the learner estimates it, the true one, which it never sees, and the error. Cells it has not observed are hatched.
+
 ## Installation and quick start
 
 **Requirements:** Docker with Compose (recommended), or [uv](https://docs.astral.sh/uv/) with Python 3.12. Dependency versions are pinned in `uv.lock` (Basilisk `bsk` 2.12.2, BSK-RL 1.3.12).
