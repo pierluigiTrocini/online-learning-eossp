@@ -121,7 +121,11 @@ uv run python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.
 | `--rounds` | override the number of rounds (orbits) |
 | `--out` | output folder (default `runs/<name>-s<seed>-<policy>`) |
 
-Each run folder holds `meta.json`, `summary.json`, `timing.json` and JSON Lines files for actions, acquisitions, outcomes, downlinks, states, targets, visibility windows, rounds, tasks, joint plans, feedback, true clear-sky probabilities and emergency rounds.
+Each run folder holds `meta.json`, `summary.json`, `timing.json` and JSON Lines files for actions, acquisitions, outcomes, downlinks, states, targets, visibility windows, rounds, tasks, joint plans, feedback, true clear-sky probabilities and emergency rounds. With `joint_plan` and `ground_reward` there are three more:
+
+- `learner_cells.jsonl`: observations, estimate, bonus and index of every cell in every round, next to the true probability, which the learner never sees;
+- `choices.jsonl`: weight, estimate, bonus and score of every planned task, and whether it is an exploration, that is, absent from the plan made without the bonus;
+- `regret.jsonl`: value of the plan of each round, regret per round, trajectory regret and certified ratio of the oracle. The regrets are those of the round, not cumulated.
 
 ### Abstract experiments
 

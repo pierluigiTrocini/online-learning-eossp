@@ -1,4 +1,4 @@
-"""Episode log on disk, schema v3 (v1 tables, plus ``rounds`` and ``tasks``).
+"""Episode log on disk; the tables of every schema version are in :mod:`eosol.logging.events`.
 
 Layout of one run folder::
 

@@ -16,6 +16,7 @@ from eosol.core.plan import Plan, plan_consumption, validate_plan
 from eosol.policies.demo import DemoPolicy
 from eosol.sim.executor import PlanExecutor, PlannedTask
 from eosol.sim.ground import GroundSegment
+from eosol.sim.learning import cell_rows, choice_rows, number
 from eosol.sim.problem import ProblemBuilder
 from eosol.sim.recorder import StepLoop, rounded
 from eosol.sim.regret import RegretMeter
@@ -122,7 +123,7 @@ class RoundEnv:
             self.loop.rec.sink.emit("emergencies", dict(t=prob.t, deadline_s=rounded(t1, 3), urgent=urgent, n_planned=len(plan.task_ids)))
         validate_plan(prob, plan)
         if self.meter is not None:
-            self.meter.planned(prob, plan, controlled, self.ground.served)
+            self._log_learning(self.meter.planned(prob, plan, controlled, self.ground.served))
         tasks = self.executor.load(prob, plan, self.problems.target_ids, t1, controlled)
         if self.ground is not None:
             self.ground.planned(tasks)
@@ -133,6 +134,15 @@ class RoundEnv:
             dict(sat=s.name, memory=rounded(m), energy_j=rounded(e, 3), energy_budget_j=rounded(b, 3))
             for s, (m, e), b in zip(prob.satellites, used, prob.energy_budget)
         ])
+
+    def _log_learning(self, regret: dict[str, Any]) -> None:
+        """What the learner knew, why it chose and what the plan is worth."""
+        t, policy, emit = regret["t"], self.meter.policy, self.loop.rec.sink.emit
+        for row in cell_rows(policy, t, self.meter.outcomes.theta.theta(t)):
+            emit("learner_cells", row)
+        for row in choice_rows(policy) if regret["controlled"] else []:
+            emit("choices", row)
+        emit("regret", {k: number(v) if isinstance(v, float) else v for k, v in regret.items()})
 
     def step(self, action_round: DemoPolicy | Plan | None) -> tuple[dict[str, Any], list[Feedback], bool, bool, dict[str, Any]]:
         """Run the next round.

@@ -39,7 +39,7 @@ class RegretMeter:
     """
 
     def __init__(self, outcomes: OutcomeModel, policy: LearnerPolicy, target_ids: list[str], reference: dict[int, float] | None = None) -> None:
-        self._outcomes, self._policy, self._targets = outcomes, policy, target_ids
+        self.outcomes, self.policy, self._targets = outcomes, policy, target_ids
         self.reference = reference
         self.rows: list[dict[str, Any]] = []  # one per round; the regrets are those of the round, not cumulated
         self._means: dict[str, float] = {}  # μ of the planned tasks of the controlled rounds
@@ -47,15 +47,15 @@ class RegretMeter:
 
     def planned(self, problem: RoundProblem, plan: Plan, controlled: bool, served: set[str]) -> dict[str, Any]:
         """Judge the plan of a round before it is executed. ``served`` is D*_t."""
-        mu, mask = true_means(self._outcomes, problem), np.array([x in served for x in self._targets], dtype=bool)
+        mu, mask = true_means(self.outcomes, problem), np.array([x in served for x in self._targets], dtype=bool)
         value = plan_mean_reward(mu, problem, plan, mask)
         best, ratio, reference = None, None, None if self.reference is None else self.reference[problem.t]
         if controlled:
-            last = self._policy.last
-            best = plan_mean_reward(mu, problem, comparison_plan(mu, problem, self._policy.oracle, last.scores, plan), mask)
+            last = self.policy.last
+            best = plan_mean_reward(mu, problem, comparison_plan(mu, problem, self.policy.oracle, last.scores, plan), mask)
             ratio = last.solution.certified_ratio
             self._means.update((x, float(mu[problem.index[x]])) for x in plan.task_ids)
-        if isinstance(self._policy.learner, KnownTheta):  # it is its own reference
+        if isinstance(self.policy.learner, KnownTheta):  # it is its own reference
             reference = value
         row = dict(
             t=problem.t, controlled=controlled, value=value, comparison=best, per_round_regret=0.0 if best is None else best - value,

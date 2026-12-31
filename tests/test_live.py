@@ -195,6 +195,11 @@ def test_live_learner(live, tmp_path):
     st = live.get("/status")
     run_episode(cfg, LogSink(tmp_path / "offline"), policy=UCB)
     assert st["policy"] == "ucb_window" and st["error"] is None and _files(Path(st["run_dir"])) == _files(tmp_path / "offline")
+    log, streamed = read_log(st["run_dir"]), {}
+    for table, row in (x for e, d in live.stream("end") if e == "rows" for x in d["rows"]):
+        streamed.setdefault(table, []).append(row)
+    for table in ("learner_cells", "choices", "regret"):
+        assert streamed[table] == log[table] != []
     assert live.post("/control", {"action": "restart", "seed": 1})[0] == 200
     assert live.hub.wait_episode(3) and live.get("/status")["policy"] == "ucb_window"
     code, answer = live.post("/scenario", {"name": "minimal_1sat"})  # the learner would stay, but it cannot run there
