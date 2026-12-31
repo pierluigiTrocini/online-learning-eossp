@@ -22,9 +22,9 @@ from eosol.config.models import ScenarioConfig
 from eosol.logging.episode_log import LogSink
 from eosol.logging.events import MultiSink
 from eosol.live.stream_sink import StreamSink
+from eosol.policies.plans import PolicySpec, check_policy, parse_policy, policy_label
 from eosol.sim.episode import EpisodeStopped, run_episode
 
-POLICIES = ("greedy", "random")
 #: Max messages queued for one subscriber before it is dropped (it reconnects and gets a snapshot).
 QUEUE_MAX = 100_000
 #: [s] longest uninterrupted wait, so pause/speed/restart act quickly.
@@ -40,16 +40,15 @@ class LiveHub:
 
     Args:
         cfg: Initial scenario (``cfg.seed`` is the master seed).
-        policy: Demo policy name.
+        policy: Name of a policy, or description of a learner.
         speed: Simulated seconds per real second, or ``None`` for as fast as possible.
         paused: Start paused.
         runs_root: Folder that receives ``live/<run>/`` logs.
     """
 
-    def __init__(self, cfg: ScenarioConfig, policy: str = "greedy", speed: float | None = 60.0,
+    def __init__(self, cfg: ScenarioConfig, policy: PolicySpec = "greedy", speed: float | None = 60.0,
                  paused: bool = False, runs_root: str | Path = "runs") -> None:
-        if policy not in POLICIES:
-            raise ValueError(f"unknown policy {policy!r}")
+        check_policy(parse_policy(policy) if isinstance(policy, str) else policy, cfg)
         self.cond = threading.Condition()
         self.cfg, self.policy, self.speed, self.paused = cfg, policy, speed, paused
         self.runs_root = Path(runs_root)
@@ -73,7 +72,7 @@ class LiveHub:
         with self.cond:
             return dict(
                 episode_id=self.episode_id, paused=self.paused, speed="max" if self.speed is None else self.speed,
-                t=self.t, done=self.done, seed=self.cfg.seed, policy=self.policy, scenario=self.cfg.name,
+                t=self.t, done=self.done, seed=self.cfg.seed, policy=policy_label(self.policy), scenario=self.cfg.name,
                 run_dir=str(self.run_dir) if self.run_dir else None, error=self.error,
             )
 
@@ -166,11 +165,10 @@ class LiveHub:
                 self._anchor = None
             elif act == "restart":
                 seed = msg.get("seed", self.cfg.seed)
-                policy = msg.get("policy", self.policy)
+                policy = parse_policy(msg["policy"]) if "policy" in msg else self.policy
                 if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
                     raise ValueError("seed must be a non-negative integer")
-                if policy not in POLICIES:
-                    raise ValueError(f"policy must be one of {POLICIES}")
+                check_policy(policy, self.cfg)
                 self._pending = dict(cfg=self.cfg.model_copy(update={"seed": seed}), policy=policy)
             else:
                 raise ValueError(f"unknown action {act!r}")
@@ -178,10 +176,12 @@ class LiveHub:
             self.cond.notify_all()
         return self.status()
 
-    def load_scenario(self, cfg: ScenarioConfig, policy: str | None = None) -> dict[str, Any]:
-        """Replace the scenario (already validated) and restart the episode with it."""
+    def load_scenario(self, cfg: ScenarioConfig, policy: PolicySpec | None = None) -> dict[str, Any]:
+        """Replace the scenario (already validated) and restart the episode with it. Without ``policy`` the current one stays."""
         with self.cond:
-            self._pending = dict(cfg=cfg, policy=policy or self.policy)
+            policy = policy or self.policy
+            check_policy(policy, cfg)
+            self._pending = dict(cfg=cfg, policy=policy)
             self.cond.notify_all()
         return dict(ok=True, scenario=cfg.name, seed=cfg.seed, satellites=cfg.n_satellites)
 
@@ -218,11 +218,11 @@ class LiveHub:
                     self._pending = None
                 self.episode_id += 1
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-                self.run_dir = self.runs_root / "live" / f"{stamp}-e{self.episode_id}-{self.cfg.name}-s{self.cfg.seed}-{self.policy}"
+                self.run_dir = self.runs_root / "live" / f"{stamp}-e{self.episode_id}-{self.cfg.name}-s{self.cfg.seed}-{policy_label(self.policy)}"
                 self.done, self.error, self._anchor = False, None, None
                 cfg, policy, run_dir = self.cfg, self.policy, self.run_dir
             try:
-                run_episode(cfg, MultiSink([LogSink(run_dir), self.stream]), policy_name=policy, on_step=self.on_step)
+                run_episode(cfg, MultiSink([LogSink(run_dir), self.stream]), policy=policy, on_step=self.on_step)
             except Exception as e:  # keep the server alive; report the error to the viewer
                 traceback.print_exc()
                 with self.cond:

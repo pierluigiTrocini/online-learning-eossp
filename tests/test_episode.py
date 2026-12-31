@@ -20,14 +20,14 @@ def _cfg(name="minimal_1sat", rounds=1, **over):
 @pytest.fixture(scope="module")
 def greedy_log(tmp_path_factory):
     out = tmp_path_factory.mktemp("runs") / "greedy"
-    run_episode(_cfg(), LogSink(out), policy_name="greedy")
+    run_episode(_cfg(), LogSink(out), policy="greedy")
     return out
 
 
 @pytest.mark.parametrize("policy", ["greedy", "random"])
 def test_episode_runs(policy):
     sink = MemorySink()
-    summary = run_episode(_cfg(), sink, policy_name=policy)
+    summary = run_episode(_cfg(), sink, policy=policy)
     cfg = _cfg()
     assert summary["n_rounds_simulated"] == pytest.approx(1.0, abs=1e-3)
     assert len(sink.tables["targets"]) == 72 * cfg.cells.targets_per_cell
@@ -37,7 +37,7 @@ def test_episode_runs(policy):
 def test_deterministic_log(tmp_path, greedy_log):
     """Same seed -> identical log files, byte for byte (timing.json excluded)."""
     again = tmp_path / "again"
-    run_episode(_cfg(), LogSink(again), policy_name="greedy")
+    run_episode(_cfg(), LogSink(again), policy="greedy")
     names = sorted(p.name for p in greedy_log.iterdir() if p.name != "timing.json")
     assert names == sorted(p.name for p in again.iterdir() if p.name != "timing.json")
     for n in names:
@@ -46,8 +46,8 @@ def test_deterministic_log(tmp_path, greedy_log):
 
 def test_policy_seed_does_not_change_environment():
     a, b = MemorySink(), MemorySink()
-    run_episode(_cfg(), a, policy_name="random")
-    run_episode(_cfg(), b, policy_name="random", seed_overrides={"policy": 12345})
+    run_episode(_cfg(), a, policy="random")
+    run_episode(_cfg(), b, policy="random", seed_overrides={"policy": 12345})
     assert a.tables["targets"] == b.tables["targets"]
     assert a.meta["satellites"] == b.meta["satellites"]
     assert a.tables["states"][0] == b.tables["states"][0]  # same initial state
@@ -79,7 +79,7 @@ def test_log_readable_and_sane(greedy_log):
 def test_downlinks_only_with_station_in_view(tmp_path):
     """On the 4-satellite scenario, memory only decreases during downlinks to a visible station."""
     out = tmp_path / "w4"
-    run_episode(_cfg("walker_4sat", rounds=3), LogSink(out), policy_name="greedy")
+    run_episode(_cfg("walker_4sat", rounds=3), LogSink(out), policy="greedy")
     log = read_log(out)
     assert log["downlinks"]
     stations = {g["name"] for g in log["meta"]["ground_stations"]}
@@ -101,7 +101,7 @@ def test_downlinks_only_with_station_in_view(tmp_path):
 @pytest.fixture(scope="module")
 def walker_log(tmp_path_factory):
     out = tmp_path_factory.mktemp("runs") / "w4"
-    run_episode(_cfg("walker_4sat", rounds=3), LogSink(out), policy_name="greedy")
+    run_episode(_cfg("walker_4sat", rounds=3), LogSink(out), policy="greedy")
     return read_log(out)
 
 

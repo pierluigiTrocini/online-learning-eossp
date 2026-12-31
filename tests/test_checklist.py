@@ -16,7 +16,7 @@ spec.loader.exec_module(check_episode)
 def test_checklist_passes(tmp_path):
     cfg = load_config(ROOT / "configs" / "scenarios" / "walker_4sat.yaml")
     cfg = cfg.model_copy(update={"horizon": cfg.horizon.model_copy(update={"n_rounds": 3})})
-    run_episode(cfg, LogSink(tmp_path / "w4"), policy_name="greedy")
+    run_episode(cfg, LogSink(tmp_path / "w4"), policy="greedy")
     results = check_episode.check(tmp_path / "w4")
     failed = [(n, d) for n, ok, d in results if not ok]
     assert not failed, failed

@@ -113,7 +113,9 @@ uv run python scripts/run_episode.py --config configs/scenarios/skysat_dev_6sat.
 | --- | --- |
 | `--config` | scenario YAML (required) |
 | `--seed` | master seed (default: the one in the config) |
-| `--policy` | `greedy` or `random` (default `greedy`) |
+| `--policy` | `greedy`, `random` or `known_theta`, that is π* (default `greedy`) |
+| `--learner` | label of a learner, such as `ucb_window` or `ts_window`: it decides the plan of every round and learns from the outcomes that reach the ground. The scenario needs `joint_plan` and `ground_reward` |
+| `--learners-from` | abstract experiment that describes the learners (default `configs/online/wide_stationary.yaml`) |
 | `--rounds` | override the number of rounds (orbits) |
 | `--out` | output folder (default `runs/<name>-s<seed>-<policy>`) |
 

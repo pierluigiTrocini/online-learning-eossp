@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 
 from eosol.config.models import (
     Emergency, GreedySpec, LearnerSpec, NonStationarity, OracleSpec, Outcomes, ReferenceLearner, Satellite, ThompsonLearner, UcbLearner, _Strict,
+    check_window,
 )
 
 
@@ -125,10 +126,8 @@ class OnlineConfig(_Strict):
             raise ValueError(f"the labels of the learners must be unique: {labels}")
         if reserved := set(labels) & set(RESERVED_LABELS):
             raise ValueError(f"reserved labels: {sorted(reserved)}; π* always runs and is not listed")
-        shortest = 2 * (self.max_delay_rounds + 1)
         for x in self.learners:
-            if getattr(x, "window", None) is not None and x.window < shortest:
-                raise ValueError(f"window of {x.label!r} is {x.window}: with max_delay_rounds = {self.max_delay_rounds} it must be at least {shortest}")
+            check_window(x, self.max_delay_rounds)
         return self
 
     def learner(self, label: str) -> LearnerSpec:

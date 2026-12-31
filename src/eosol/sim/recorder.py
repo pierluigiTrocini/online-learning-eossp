@@ -73,8 +73,8 @@ class EpisodeRecorder:
         self.n_steps = self.n_acq = self.n_dup = 0
         self.downlinked_bits = 0.0
 
-    def start(self, seeds: SeedManager, policy_name: str) -> None:
-        """Metadata and static target catalogue."""
+    def start(self, seeds: SeedManager, policy_name: str, **extra: Any) -> None:
+        """Metadata, with the ``extra`` ones, and static target catalogue."""
         cfg, built = self.cfg, self.built
         self.sink.start(
             dict(
@@ -82,6 +82,7 @@ class EpisodeRecorder:
                 seed=cfg.seed,
                 stream_seeds={s: seeds.stream_seed(s) for s in STREAMS},
                 policy=policy_name,
+                **extra,
                 round_period_s=built.round_period_s,
                 time_limit_s=built.time_limit_s,
                 satellites=[

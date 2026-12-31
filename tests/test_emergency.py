@@ -8,6 +8,8 @@ from pydantic import ValidationError
 from eosol.config import load_config
 from eosol.config.models import Emergency, ScenarioConfig
 from eosol.core.emergency import EmergencyChannel
+from eosol.core.learners import PriorityQuality
+from eosol.core.oracles import GreedyOracle
 from eosol.core.tasks import target_of, task_id
 from eosol.logging.events import MemorySink
 from eosol.policies import plans
@@ -42,11 +44,11 @@ def test_round_outside_the_horizon_is_rejected():
         ScenarioConfig.model_validate({**raw, "emergency": {"rounds": [7]}})
 
 
-class _Spy(plans.GreedyPlans):
+class _Spy(plans.LearnerPolicy):
     """Greedy plans that remember what the learner is asked and told."""
 
     def __init__(self):
-        super().__init__()
+        super().__init__(PriorityQuality(), GreedyOracle())
         self.asked, self.told = [], []
 
     def plan(self, problem):
@@ -59,7 +61,7 @@ class _Spy(plans.GreedyPlans):
 
 def test_emergency_round_in_the_simulator(monkeypatch):
     spy, sink = _Spy(), MemorySink()
-    monkeypatch.setattr("eosol.sim.episode.make_plan_policy", lambda name, rng: spy)
+    monkeypatch.setattr("eosol.sim.episode.make_plan_policy", lambda *args: spy)
     cfg = load_config(SCEN / "minimal_1sat.yaml").model_dump()
     cfg["horizon"]["n_rounds"] = 4
     cfg["cells"]["targets_per_cell"] = 20

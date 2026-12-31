@@ -1,9 +1,11 @@
-"""Run one episode with a demonstration policy and emit its events.
+"""Run one episode with a policy or a learner and emit its events.
 
 With ``features.round_env`` off the episode is one uninterrupted run; with the flag on it
 advances one round at a time through :class:`~eosol.sim.round_env.RoundEnv` (R1);
 ``features.cells`` adds the task catalogue of each round (R2). With ``features.joint_plan``
-the policy returns one plan per round for the whole constellation (R3).
+the policy returns one plan per round for the whole constellation (R3): it is a learner of
+:mod:`eosol.core.learners` with the greedy oracle, and it learns from the feedback that reaches
+the ground.
 """
 
 from __future__ import annotations
@@ -12,13 +14,13 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from eosol.config.models import ScenarioConfig
+from eosol.config.models import GreedySpec, ScenarioConfig
 from eosol.core.emergency import EmergencyChannel
 from eosol.core.outcomes import OutcomeModel
 from eosol.core.theta import make_theta
 from eosol.logging.events import EventSink
 from eosol.policies.demo import make_policy
-from eosol.policies.plans import make_plan_policy
+from eosol.policies.plans import DEMOS, PolicySpec, check_policy, make_plan_policy, policy_label
 from eosol.seeding import SeedManager
 from eosol.sim.builder import build_env
 from eosol.sim.recorder import EpisodeRecorder, EpisodeStopped, StepLoop
@@ -37,7 +39,7 @@ def make_outcomes(cfg: ScenarioConfig, seeds: SeedManager) -> OutcomeModel:
 def run_episode(
     cfg: ScenarioConfig,
     sink: EventSink,
-    policy_name: str = "greedy",
+    policy: PolicySpec = "greedy",
     seed_overrides: dict[str, int] | None = None,
     vizard_dir: str | Path | None = None,
     on_step: Callable[[float], None] | None = None,
@@ -47,21 +49,24 @@ def run_episode(
     Args:
         cfg: Validated scenario (``cfg.seed`` is the master seed).
         sink: Receiver of the log rows.
-        policy_name: ``"greedy"`` or ``"random"``.
+        policy: ``"greedy"``, ``"random"``, ``"known_theta"`` (π*) or the description of a learner.
+            All but the first two need ``joint_plan`` and ``ground_reward``.
         seed_overrides: Per-stream seeds (e.g. ``{"policy": 1}``).
         vizard_dir: Folder for Vizard files, if enabled.
         on_step: Called after every simulator step with the simulated time [s], once the
             step's rows have been emitted. It may block (pacing, pause) but must not touch
             the environment; raising :class:`EpisodeStopped` ends the episode cleanly.
     """
+    check_policy(policy, cfg)
     t_wall0 = time.perf_counter()
     seeds = SeedManager(cfg.seed, seed_overrides)
     built = build_env(cfg, seeds, vizard_dir=vizard_dir)
     joint = cfg.features.joint_plan
-    rng = seeds.generator("policy")
-    policy = make_plan_policy(policy_name, rng) if joint else make_policy(policy_name, rng, cfg.satellite.n_ahead_image)
+    outcomes, oracle, label = make_outcomes(cfg, seeds) if cfg.features.ground_reward else None, GreedySpec(), policy_label(policy)
+    learner = None if policy in DEMOS else {"kind": policy} if isinstance(policy, str) else policy.model_dump(mode="json")
+    actor = make_plan_policy(policy, cfg, seeds, outcomes, oracle) if joint else make_policy(policy, seeds.generator("policy"), cfg.satellite.n_ahead_image)
     recorder = EpisodeRecorder(cfg, built, sink)
-    recorder.start(seeds, policy_name)
+    recorder.start(seeds, label, learner=learner, oracle=oracle.model_dump(mode="json") if joint else None)
     built.env.reset(seed=seeds.bsk_seed)
     catalog = TaskCatalog(cfg, built) if cfg.features.cells else None
     t_wall_reset = time.perf_counter()
@@ -70,20 +75,20 @@ def run_episode(
     if cfg.features.round_env:
         env = RoundEnv(
             loop, cfg.horizon.n_rounds, catalog, joint_plan=joint,
-            outcomes=make_outcomes(cfg, seeds) if cfg.features.ground_reward else None,
+            outcomes=outcomes,
             emergency=EmergencyChannel(cfg.emergency, seeds, cfg.horizon.n_rounds) if cfg.features.emergency else None,
         )
         obs, info = env.reset()
         over = info["stopped"]
         while not over:
-            action = policy if not joint else policy.plan(obs["problem"]) if obs["controlled"] else None
+            action = actor if not joint else actor.plan(obs["problem"]) if obs["controlled"] else None
             obs, feedback, terminated, truncated, _ = env.step(action)
             if joint:
-                policy.update(feedback)
+                actor.update(feedback)
             over = terminated or truncated
     else:
         loop.begin()
-        loop.advance(policy, built.time_limit_s)
+        loop.advance(actor, built.time_limit_s)
 
     summary = recorder.finish(loop.sim_time, loop.stopped)
     if joint:

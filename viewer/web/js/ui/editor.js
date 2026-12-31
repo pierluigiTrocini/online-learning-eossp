@@ -54,19 +54,22 @@ export class ScenarioEditor {
     this.dlg.close(); return true;
   }
 
+  /** Policy of the menu, or nothing: a learner given to the server is not in the menu and stays. */
+  policy() { const v = this.q("#sd-policy").value; return v ? { policy: v } : {}; }
+
   apply() {
     if (!this.check()) return;
-    this._post({ config: JSON.parse(this.q("#sd-json").value), policy: this.q("#sd-policy").value }, "Applied");
+    this._post({ config: JSON.parse(this.q("#sd-json").value), ...this.policy() }, "Applied");
   }
 
-  loadPreset() { this._post({ name: this.q("#sd-preset").value, policy: this.q("#sd-policy").value }, "Loaded preset"); }
+  loadPreset() { this._post({ name: this.q("#sd-preset").value, ...this.policy() }, "Loaded preset"); }
 
   async restart() {
     this.errors([]);
     const seed = Number(this.q("#sd-seed").value);
     if (!Number.isInteger(seed) || seed < 0) { this.errors(["seed must be a non-negative integer"]); return; }
-    const r = await this.live.control({ action: "restart", seed, policy: this.q("#sd-policy").value });
+    const r = await this.live.control({ action: "restart", seed, ...this.policy() });
     if (!r.ok) { this.errors((r.body && r.body.errors) || [(r.body && r.body.error) || "restart failed"]); return; }
-    this.onInfo(`Restarted with seed ${seed}, policy ${this.q("#sd-policy").value}`); this.dlg.close();
+    this.onInfo(`Restarted with seed ${seed}, policy ${this.q("#sd-policy").value || "unchanged"}`); this.dlg.close();
   }
 }

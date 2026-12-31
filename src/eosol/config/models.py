@@ -290,6 +290,13 @@ class ReferenceLearner(_Strict):
 LearnerSpec = Annotated[Union[UcbLearner, ThompsonLearner, ReferenceLearner], Field(discriminator="kind")]
 
 
+def check_window(learner: UcbLearner | ThompsonLearner | ReferenceLearner, max_delay_rounds: int) -> None:
+    """Raise ValueError when most outcomes would leave the window of ``learner`` before they arrive."""
+    window, shortest = getattr(learner, "window", None), 2 * (max_delay_rounds + 1)
+    if window is not None and window < shortest:
+        raise ValueError(f"window of {learner.label!r} is {window}: with max_delay_rounds = {max_delay_rounds} it must be at least {shortest}")
+
+
 class GreedySpec(_Strict):
     kind: Literal["greedy"] = "greedy"
 

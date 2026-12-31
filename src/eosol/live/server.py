@@ -9,9 +9,12 @@ Standard library only. Endpoints:
     GET  /scenarios  names of configs/scenarios/*.yaml
     POST /control    {"action": "pause" | "resume"}
                      {"action": "speed", "speed": <sim seconds per real second> | "max"}
-                     {"action": "restart", "seed"?: int, "policy"?: "greedy" | "random"}
+                     {"action": "restart", "seed"?: int, "policy"?: <policy>}
     POST /scenario   {"name": "<scenario>"} or {"config": {...}}, optional "policy";
                      400 with the validation errors (the running episode is untouched).
+
+A <policy> is "greedy", "random", "known_theta" (π*) or the description of a learner, such as
+{"kind": "ucb", "label": "ucb_window", "window": 40, "xi": 0.1}. Without it the current one stays.
 
 Usage:
     uv run python -m eosol.live.server --config configs/scenarios/walker_4sat.yaml --speed 60
@@ -31,6 +34,8 @@ from pydantic import ValidationError
 
 from eosol.config import ScenarioConfig, load_config
 from eosol.live.hub import LiveHub
+from eosol.online.config import load_online_config
+from eosol.policies.plans import PolicySpec, parse_policy, policy_label
 
 SCENARIOS_DIR = Path(__file__).resolve().parents[3] / "configs" / "scenarios"
 MAX_BODY = 1_000_000  # [bytes]
@@ -46,7 +51,7 @@ def scenario_names(directory: Path = SCENARIOS_DIR) -> list[str]:
     return sorted(p.stem for p in directory.glob("*.yaml"))
 
 
-def parse_scenario_request(msg: Any, directory: Path = SCENARIOS_DIR) -> tuple[ScenarioConfig, str | None]:
+def parse_scenario_request(msg: Any, directory: Path = SCENARIOS_DIR) -> tuple[ScenarioConfig, PolicySpec | None]:
     """Validate a POST /scenario body. Raises ValueError (with a list of errors in args[1])."""
     if not isinstance(msg, dict):
         raise ValueError("invalid scenario", ["body must be a JSON object with 'name' or 'config'"])
@@ -55,9 +60,12 @@ def parse_scenario_request(msg: Any, directory: Path = SCENARIOS_DIR) -> tuple[S
         raise ValueError("invalid scenario", [f"unknown key: {k}" for k in unknown])
     if ("name" in msg) == ("config" in msg):
         raise ValueError("invalid scenario", ["give exactly one of 'name' or 'config'"])
-    policy = msg.get("policy")
-    if policy is not None and policy not in ("greedy", "random"):
-        raise ValueError("invalid scenario", ["policy must be 'greedy' or 'random'"])
+    try:
+        policy = None if msg.get("policy") is None else parse_policy(msg["policy"])
+    except ValidationError as e:
+        raise ValueError("invalid policy", validation_errors(e)) from None
+    except ValueError as e:
+        raise ValueError("invalid policy", [str(e)]) from None
     try:
         if "name" in msg:
             if msg["name"] not in scenario_names(directory):
@@ -136,6 +144,8 @@ def make_handler(hub: LiveHub, scenarios_dir: Path = SCENARIOS_DIR) -> type[Base
                     return self._send(200, hub.control(msg))
                 cfg, policy = parse_scenario_request(msg, scenarios_dir)
                 return self._send(200, hub.load_scenario(cfg, policy))
+            except ValidationError as e:  # before ValueError, its base class
+                return self._send(400, {"error": "invalid policy", "errors": validation_errors(e)})
             except ValueError as e:
                 errors = e.args[1] if len(e.args) > 1 else [str(e)]
                 return self._send(400, {"error": e.args[0] if len(e.args) > 1 else str(e), "errors": errors})
@@ -153,7 +163,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True, type=Path)
     ap.add_argument("--seed", type=int, default=None)
-    ap.add_argument("--policy", choices=["greedy", "random"], default="greedy")
+    who = ap.add_mutually_exclusive_group()
+    who.add_argument("--policy", choices=["greedy", "random", "known_theta"], default="greedy")
+    who.add_argument("--learner", default=None, help="label of a learner of --learners-from")
+    ap.add_argument("--learners-from", type=Path, default=Path("configs/online/wide_stationary.yaml"), help="abstract experiment that describes the learners")
     ap.add_argument("--speed", default="60", help="simulated seconds per real second, or 'max'")
     ap.add_argument("--paused", action="store_true")
     ap.add_argument("--host", default="0.0.0.0")
@@ -162,10 +175,11 @@ def main() -> None:
     a = ap.parse_args()
     cfg = load_config(a.config, seed=a.seed)
     speed = None if a.speed == "max" else float(a.speed)
-    hub = LiveHub(cfg, policy=a.policy, speed=speed, paused=a.paused, runs_root=a.runs)
+    policy = a.policy if a.learner is None else load_online_config(a.learners_from).learner(a.learner)
+    hub = LiveHub(cfg, policy=policy, speed=speed, paused=a.paused, runs_root=a.runs)
     hub.start()
     server = make_server(hub, a.host, a.port)
-    print(f"eosol live: {cfg.name}, seed {cfg.seed}, policy {a.policy}, speed {a.speed}, http://{a.host}:{a.port}/stream", flush=True)
+    print(f"eosol live: {cfg.name}, seed {cfg.seed}, policy {policy_label(policy)}, speed {a.speed}, http://{a.host}:{a.port}/stream", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -6,10 +6,10 @@ import json
 import threading
 import time
 import urllib.error
-import urllib.request
 from pathlib import Path
 
 import pytest
+from closed_loop import UCB, scenario
 
 from eosol.config import load_config
 from eosol.live.hub import LiveHub
@@ -101,7 +101,7 @@ def test_live_equals_replay_and_offline(live, tmp_path):
     assert set(streamed) >= {"targets", "states", "actions"}
 
     offline = tmp_path / "offline"
-    run_episode(_cfg(), LogSink(offline), policy_name="greedy")
+    run_episode(_cfg(), LogSink(offline), policy="greedy")
     assert _files(run_dir) == _files(offline)
 
 
@@ -113,7 +113,7 @@ def test_speed_does_not_change_data(tmp_path):
     finally:
         lv.close()
     fast = tmp_path / "fast"
-    run_episode(_cfg(), LogSink(fast), policy_name="greedy")
+    run_episode(_cfg(), LogSink(fast), policy="greedy")
     assert _files(paced) == _files(fast)
 
 
@@ -181,3 +181,21 @@ def test_snapshot_mid_episode(tmp_path):
         assert sum(1 for e, _ in events if e == "rows") > 2  # snapshot + live steps
     finally:
         lv.close()
+
+
+def test_live_learner(live, tmp_path):
+    """A learner given as JSON: same data as offline, and it stays when a restart does not name a policy."""
+    assert live.hub.wait_episode(1)
+    cfg = scenario(rounds=2)
+    body = dict(config=cfg.model_dump(mode="json"), policy=UCB.model_dump())
+    assert live.post("/scenario", {**body, "policy": {"kind": "ucb"}})[0] == 400
+    assert live.post("/control", {"action": "restart", "policy": UCB.model_dump()})[0] == 400  # the running scenario has no joint plans
+    assert live.post("/scenario", body)[0] == 200
+    assert live.hub.wait_episode(2)
+    st = live.get("/status")
+    run_episode(cfg, LogSink(tmp_path / "offline"), policy=UCB)
+    assert st["policy"] == "ucb_window" and st["error"] is None and _files(Path(st["run_dir"])) == _files(tmp_path / "offline")
+    assert live.post("/control", {"action": "restart", "seed": 1})[0] == 200
+    assert live.hub.wait_episode(3) and live.get("/status")["policy"] == "ucb_window"
+    code, answer = live.post("/scenario", {"name": "minimal_1sat"})  # the learner would stay, but it cannot run there
+    assert code == 400 and "joint_plan" in answer["errors"][0]
